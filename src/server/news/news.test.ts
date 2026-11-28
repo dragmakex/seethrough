@@ -147,7 +147,7 @@ async function pair(f: Fixture) {
       {
         update_id: 1,
         message: {
-          from: { id: 42 },
+          from: { is_bot: false, id: 42 },
           chat: { id: 42, type: "private" },
           text: `/start ${pairing.code}`,
         },
@@ -226,7 +226,7 @@ describe("news consent and durable delivery", () => {
           {
             update_id: 2,
             message: {
-              from: { id: 43 },
+              from: { is_bot: false, id: 43 },
               chat: { id: 43, type: "private" },
               text: "/subscribe",
             },
@@ -252,7 +252,7 @@ describe("news consent and durable delivery", () => {
     const update = {
       update_id: 2,
       message: {
-        from: { id: 42 },
+        from: { is_bot: false, id: 42 },
         chat: { id: 42, type: "private" },
         text: "/subscribe",
       },

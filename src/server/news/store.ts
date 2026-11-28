@@ -71,6 +71,23 @@ CREATE INDEX IF NOT EXISTS news_delivery_due ON news_deliveries(status,next_at);
 CREATE TABLE IF NOT EXISTS news_query_cache (cache_key TEXT PRIMARY KEY,bucket INTEGER NOT NULL,json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS news_updates (update_id INTEGER PRIMARY KEY,received_at INTEGER NOT NULL);
 `,
+}, {
+  version: 2,
+  sql: /* sql */ `
+CREATE UNIQUE INDEX news_subscription_chat ON news_subscriptions(chat_id) WHERE chat_id IS NOT NULL;
+ALTER TABLE news_jobs RENAME TO news_jobs_v1;
+CREATE TABLE news_jobs (
+ subscription_id TEXT NOT NULL REFERENCES news_subscriptions(id), bucket INTEGER NOT NULL,
+ owner TEXT NOT NULL, expires_at INTEGER NOT NULL, status TEXT NOT NULL, error_code TEXT,
+ search_calls INTEGER NOT NULL DEFAULT 0, candidates INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(subscription_id,bucket)
+);
+INSERT OR IGNORE INTO news_subscriptions(id,updated_at)
+ SELECT 'owner-news',0 WHERE EXISTS (SELECT 1 FROM news_jobs_v1);
+INSERT INTO news_jobs(subscription_id,bucket,owner,expires_at,status,error_code,search_calls,candidates)
+ SELECT 'owner-news',bucket,owner,expires_at,status,error_code,search_calls,candidates FROM news_jobs_v1;
+DROP TABLE news_jobs_v1;
+`,
 }]
 
 export type SubscriptionRow = {
@@ -114,7 +131,7 @@ export const DAY = 86_400_000
 export const HOLDINGS_FRESH_MS = 15 * 60_000
 
 /** This wrapper never opens or closes a connection. Transactions contain synchronous SQL only. */
-export function createNewsStore(db: Database, now: () => number): NewsStore {
+export function createNewsStore(db: Database, now: () => number, scope: string = subscriptionId): NewsStore {
   const all = <T>(sql: string, ...params: SQLQueryBindings[]) =>
     db.query<T, SQLQueryBindings[]>(sql).all(...params)
   const get = <T>(sql: string, ...params: SQLQueryBindings[]) =>
@@ -125,14 +142,14 @@ export function createNewsStore(db: Database, now: () => number): NewsStore {
   const ensure = () =>
     run(
       "INSERT OR IGNORE INTO news_subscriptions(id,updated_at) VALUES (?,?)",
-      subscriptionId,
+      scope,
       now(),
     )
   const subscription = (): SubscriptionRow => {
     ensure()
     return get<SubscriptionRow>(
       "SELECT * FROM news_subscriptions WHERE id=?",
-      subscriptionId,
+      scope,
     )!
   }
   const view = (row = subscription()): NewsSubscription => ({
@@ -218,28 +235,28 @@ export function createNewsStore(db: Database, now: () => number): NewsStore {
   const purgeInferredAndQueued = () => {
     run(
       "DELETE FROM news_interests WHERE subscription_id=? AND origin IN ('research','holdings')",
-      subscriptionId,
+      scope,
     )
-    run("DELETE FROM news_evidence WHERE subscription_id=?", subscriptionId)
+    run("DELETE FROM news_evidence WHERE subscription_id=?", scope)
     run(
       "DELETE FROM news_deliveries WHERE subscription_id=? AND status='queued'",
-      subscriptionId,
+      scope,
     )
   }
   const items = () =>
     all<StoryRow>(
       "SELECT * FROM news_items WHERE subscription_id=? ORDER BY discovered_at DESC LIMIT 100",
-      subscriptionId,
+      scope,
     )
   const item = (id: string) =>
     get<StoryRow>(
       "SELECT * FROM news_items WHERE id=? AND subscription_id=?",
       id,
-      subscriptionId,
+      scope,
     )
   const queue = (newsId: string, id: string) => {
     const row = subscription()
-    if (row.enabled !== 1 || row.chat_id === null) return false
+    if (row.enabled !== 1 || row.chat_id === null || !item(newsId)) return false
     return run(
       "INSERT OR IGNORE INTO news_deliveries(id,subscription_id,news_id,chat_id,status,next_at,updated_at) VALUES (?,?,?,?,'queued',?,?)",
       id,
@@ -254,12 +271,14 @@ export function createNewsStore(db: Database, now: () => number): NewsStore {
   const recover = () => {
     // A send persisted as transmitting may have reached Telegram before the process died.
     run(
-      "UPDATE news_deliveries SET status='unknown',updated_at=? WHERE status='transmitting' AND started_at<=?",
+      "UPDATE news_deliveries SET status='unknown',updated_at=? WHERE subscription_id=? AND status='transmitting' AND started_at<=?",
       now(),
+      scope,
       now() - 40_000,
     )
     run(
-      "UPDATE news_jobs SET status='expired' WHERE status='running' AND expires_at<=?",
+      "UPDATE news_jobs SET status='expired' WHERE subscription_id=? AND status='running' AND expires_at<=?",
+      scope,
       now(),
     )
   }
@@ -270,27 +289,34 @@ export function createNewsStore(db: Database, now: () => number): NewsStore {
         Math.floor(now() / 60_000) - 2,
       )
       run(
-        "DELETE FROM news_deliveries WHERE status='queued' AND news_id IN (SELECT id FROM news_items WHERE discovered_at<?)",
+        "DELETE FROM news_deliveries WHERE subscription_id=? AND status='queued' AND news_id IN (SELECT id FROM news_items WHERE subscription_id=? AND discovered_at<?)",
+        scope,
+        scope,
         now() - DAY,
       )
       run("DELETE FROM news_updates WHERE received_at<?", now() - 7 * DAY)
       run(
-        "DELETE FROM news_jobs WHERE bucket<?",
+        "DELETE FROM news_jobs WHERE subscription_id=? AND bucket<?",
+        scope,
         Math.floor((now() - 7 * DAY) / 60_000),
       )
-      run("DELETE FROM news_evidence WHERE expires_at<=?", now())
+      run("DELETE FROM news_evidence WHERE subscription_id=? AND expires_at<=?", scope, now())
       run(
-        "DELETE FROM news_deliveries WHERE updated_at<? AND status IN ('sent','rejected')",
+        "DELETE FROM news_deliveries WHERE subscription_id=? AND updated_at<? AND status IN ('sent','rejected')",
+        scope,
         now() - 30 * DAY,
       )
       run(
-        "DELETE FROM news_items WHERE discovered_at<? AND id NOT IN (SELECT news_id FROM news_deliveries WHERE status IN ('queued','transmitting','unknown'))",
+        "DELETE FROM news_items WHERE subscription_id=? AND discovered_at<? AND id NOT IN (SELECT news_id FROM news_deliveries WHERE subscription_id=? AND status IN ('queued','transmitting','unknown'))",
+        scope,
         now() - 30 * DAY,
+        scope,
       )
     })
   const readItems = (): NewsItem[] =>
     items().map(x => strictDecode(NewsItem, parseJson(x.json)))
   return {
+    subscriptionId: scope,
     all,
     get,
     run,
@@ -308,6 +334,7 @@ export function createNewsStore(db: Database, now: () => number): NewsStore {
   }
 }
 export interface NewsStore {
+  readonly subscriptionId: string
   all<T>(sql: string, ...params: SQLQueryBindings[]): T[]
   get<T>(sql: string, ...params: SQLQueryBindings[]): T | null
   run(

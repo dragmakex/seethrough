@@ -25,7 +25,7 @@ import {
   strictDecode,
   validateAssets,
 } from "./policy"
-import { createNewsStore, DAY, subscriptionId } from "./store"
+import { createNewsStore, DAY, subscriptionId as legacySubscriptionId } from "./store"
 export type {
   NewsConfig,
 } from "./adapters"
@@ -116,13 +116,40 @@ const telegramId = (value: unknown) =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? String(value)
     : null
+const telegramEnvelope = (body: unknown) => {
+  const update = asObject(body),
+    message = asObject(update?.message),
+    callback = asObject(update?.callback_query),
+    envelope = message ?? asObject(callback?.message),
+    sender = asObject(message?.from ?? callback?.from),
+    chat = asObject(envelope?.chat),
+    senderId = telegramId(sender?.id),
+    chatId = telegramId(chat?.id)
+  if (
+    !update
+    || typeof update.update_id !== "number"
+    || !Number.isSafeInteger(update.update_id)
+    || update.update_id < 0
+    || sender?.is_bot !== false
+    || senderId === null
+    || senderId !== chatId
+    || chat?.type !== "private"
+    || (message !== null && callback !== null)
+  ) {
+    throw newsFailure("NEWS_WEBHOOK_OWNER", "A verified sender's own private chat is required")
+  }
+  return { update, message, callback, chatId, senderId }
+}
 
-/** Separate subscription powers only; neither constructor nor model gets policy/submit/cancel. */
-export function createNews(deps: NewsDependencies): NewsService {
+/** A bound service never accepts a caller-selected subscription identity. */
+function createSubscriberNews(
+  deps: NewsDependencies,
+  subscriptionId: string,
+): NewsService {
   const now = deps.now ?? (() => Effect.runSync(Clock.currentTimeMillis)),
     id = deps.id ?? (() => Effect.runSync(Random.nextUUIDv4)),
     config = deps.config
-  const store = createNewsStore(deps.db, now),
+  const store = createNewsStore(deps.db, now, subscriptionId),
     adapters = createNewsAdapters(config, deps.fetch ?? fetch, now)
   const pipeline = createPipeline({
     store,
@@ -145,7 +172,6 @@ export function createNews(deps: NewsDependencies): NewsService {
             config.telegramToken,
           ],
           ["TELEGRAM_WEBHOOK_SECRET", config.telegramWebhookSecret],
-          ["TELEGRAM_OWNER_ID", config.telegramOwnerId],
           [
             "TELEGRAM_BOT_USERNAME",
             config.telegramBotUsername,
@@ -157,7 +183,8 @@ export function createNews(deps: NewsDependencies): NewsService {
         }
       }
       const failure = store.get<{ error_code: string | null }>(
-        "SELECT error_code FROM news_jobs WHERE status='failed' ORDER BY bucket DESC LIMIT 1",
+        "SELECT error_code FROM news_jobs WHERE subscription_id=? AND status='failed' ORDER BY bucket DESC LIMIT 1",
+        subscriptionId,
       )
       return {
         scheduler: !!config.cronToken,
@@ -166,7 +193,6 @@ export function createNews(deps: NewsDependencies): NewsService {
         telegram: ![
           "TELEGRAM_BOT_TOKEN",
           "TELEGRAM_WEBHOOK_SECRET",
-          "TELEGRAM_OWNER_ID",
           "TELEGRAM_BOT_USERNAME",
         ]
           .some(x => missing.includes(x)),
@@ -185,8 +211,7 @@ export function createNews(deps: NewsDependencies): NewsService {
           if (
             update.enabled && (!row.chat_id || !config
               .telegramToken || !config
-              .telegramWebhookSecret || !config
-              .telegramOwnerId)
+              .telegramWebhookSecret)
           ) {
             throw newsFailure(
               "NEWS_PAIR_REQUIRED",
@@ -222,6 +247,85 @@ export function createNews(deps: NewsDependencies): NewsService {
         })
       )
     })
+  const updateInterests = (input: unknown) => Effect.gen(function*() {
+    const update = yield* attempt(() => strictDecode(NewsInterestUpdate, input))
+    const resolved = update.watchlist.length === 0
+      ? []
+      : yield* deps.resolveAssets(update.watchlist)
+    const assets = yield* attempt(() => validateAssets(resolved))
+    return yield* attempt(() => store.transaction(() => {
+      store.subscription()
+      const permitted = new Set([
+        ...store.all<{ asset_id: string }>(
+          "SELECT asset_id FROM news_assets WHERE subscription_id=? AND origin='holdings'",
+          subscriptionId,
+        ).map(row => row.asset_id),
+        ...assets.map(asset => asset.id),
+      ])
+      for (const interest of update.interests) {
+        if (interest.assetIds.length === 0 || interest.assetIds.some(asset => !permitted.has(asset))) {
+          throw newsFailure("NEWS_SCOPE", "Explicit interests must reference verified holdings or watchlist assets")
+        }
+      }
+      store.run("DELETE FROM news_assets WHERE subscription_id=? AND origin='watchlist'", subscriptionId)
+      for (const asset of assets) {
+        store.run(
+          "INSERT INTO news_assets(subscription_id,asset_id,origin,json) VALUES (?,?,'watchlist',?)",
+          subscriptionId, asset.id, encodeJson(asset),
+        )
+      }
+      store.run("DELETE FROM news_interests WHERE subscription_id=? AND origin='explicit'", subscriptionId)
+      for (const interest of update.interests) {
+        store.run(
+          "INSERT INTO news_interests(subscription_id,topic_id,origin,json) VALUES (?,?,'explicit',?)",
+          subscriptionId, interest.topicId,
+          encodeJson({ ...interest, origin: "explicit", evidenceIds: [], lastObservedAt: now(), expiresAt: null }),
+        )
+      }
+      store.run("DELETE FROM news_exclusions WHERE subscription_id=?", subscriptionId)
+      for (const exclusion of new Set(update.exclusions)) {
+        store.run("INSERT INTO news_exclusions(subscription_id,topic_id) VALUES (?,?)", subscriptionId, exclusion)
+      }
+      // Corrections invalidate queued relevance before any later dispatch.
+      store.run("DELETE FROM news_deliveries WHERE subscription_id=? AND status='queued'", subscriptionId)
+      store.run("UPDATE news_subscriptions SET version=version+1,updated_at=? WHERE id=?", now(), subscriptionId)
+      return strictDecode(NewsInterestProfile, store.profile("settings"))
+    }))
+  })
+  const personalize = (text: string) => Effect.gen(function*() {
+    const profile = yield* attempt(() => strictDecode(NewsInterestProfile, store.profile("settings")))
+    const watch = /^\/(watch|unwatch) (okx|ibkr) ([^\s]{1,256})$/.exec(text)
+    const exclude = /^\/exclude ([A-Za-z0-9][A-Za-z0-9:._/-]{0,127})$/.exec(text)
+    if (text === "/reset") {
+      yield* updateInterests({ watchlist: [], interests: [], exclusions: [] })
+      yield* attempt(() => store.purgeInferredAndQueued())
+      return
+    }
+    if (!watch && !exclude) {
+      return yield* Effect.fail(newsFailure("NEWS_COMMAND", "Use /watch or /unwatch <okx|ibkr> <instrument-id>, /exclude <canonical topic-id>, or /reset"))
+    }
+    let watchlist = [...profile.watchlist]
+    let interests = profile.interests.filter(interest => interest.origin === "explicit")
+    const exclusions = [...profile.exclusions]
+    if (watch) {
+      const ref = yield* attempt(() => strictDecode(InstrumentRef, { venue: watch[2], id: watch[3] }))
+      const matches = (other: InstrumentRef) => other.venue === ref.venue && other.id === ref.id
+      if (watch[1] === "watch") {
+        if (!watchlist.some(matches)) watchlist.push(ref)
+      } else {
+        watchlist = watchlist.filter(other => !matches(other))
+        const removed = new Set(profile.assets.filter(asset => matches(asset.instrument)).map(asset => asset.id))
+        interests = interests.filter(interest => !interest.assetIds.some(asset => removed.has(asset)))
+      }
+    } else if (exclude && !exclusions.includes(exclude[1]!)) {
+      exclusions.push(exclude[1]!)
+    }
+    yield* updateInterests({
+      watchlist,
+      interests: interests.map(({ topicId, assetIds, reason }) => ({ topicId, assetIds, reason })),
+      exclusions,
+    })
+  })
   const inbox = (sessionId: string) =>
     deps.authorize(sessionId).pipe(
       Effect.andThen(attempt(() =>
@@ -313,96 +417,7 @@ export function createNews(deps: NewsDependencies): NewsService {
             })
           )
         }
-        if (method === "PUT") {
-          const update = yield* attempt(() =>
-            strictDecode(NewsInterestUpdate, body)
-          )
-          const resolved = update.watchlist.length === 0
-            ? []
-            : yield* deps.resolveAssets(update.watchlist)
-          const assets = yield* attempt(() => validateAssets(resolved))
-          return yield* attempt(() =>
-            store.transaction(() => {
-              store.subscription()
-              const permitted = new Set([
-                ...store
-                  .all<{ asset_id: string }>(
-                    "SELECT asset_id FROM news_assets WHERE subscription_id=? AND origin='holdings'",
-                    subscriptionId,
-                  )
-                  .map(row => row.asset_id),
-                ...assets.map(asset => asset.id),
-              ])
-              for (const interest of update.interests) {
-                if (
-                  interest.assetIds.length === 0 || interest
-                    .assetIds
-                    .some(asset => !permitted.has(asset))
-                ) {
-                  throw newsFailure(
-                    "NEWS_SCOPE",
-                    "Explicit interests must reference verified holdings or watchlist assets",
-                  )
-                }
-              }
-              store.run(
-                "DELETE FROM news_assets WHERE subscription_id=? AND origin='watchlist'",
-                subscriptionId,
-              )
-              for (const asset of assets) {
-                store.run(
-                  "INSERT INTO news_assets(subscription_id,asset_id,origin,json) VALUES (?,?,'watchlist',?)",
-                  subscriptionId,
-                  asset.id,
-                  encodeJson(asset),
-                )
-              }
-              store.run(
-                "DELETE FROM news_interests WHERE subscription_id=? AND origin='explicit'",
-                subscriptionId,
-              )
-              for (const interest of update.interests) {
-                store.run(
-                  "INSERT INTO news_interests(subscription_id,topic_id,origin,json) VALUES (?,?,'explicit',?)",
-                  subscriptionId,
-                  interest.topicId,
-                  encodeJson({
-                    ...interest,
-                    origin: "explicit",
-                    evidenceIds: [],
-                    lastObservedAt: now(),
-                    expiresAt: null,
-                  }),
-                )
-              }
-              store.run(
-                "DELETE FROM news_exclusions WHERE subscription_id=?",
-                subscriptionId,
-              )
-              for (const exclusion of new Set(update.exclusions)) {
-                store.run(
-                  "INSERT INTO news_exclusions(subscription_id,topic_id) VALUES (?,?)",
-                  subscriptionId,
-                  exclusion,
-                )
-              }
-              // Preference corrections must not leave old relevance waiting for delivery.
-              store.run(
-                "DELETE FROM news_deliveries WHERE subscription_id=? AND status='queued'",
-                subscriptionId,
-              )
-              store.run(
-                "UPDATE news_subscriptions SET version=version+1,updated_at=? WHERE id=?",
-                now(),
-                subscriptionId,
-              )
-              return strictDecode(
-                NewsInterestProfile,
-                store.profile("settings"),
-              )
-            })
-          )
-        }
+        if (method === "PUT") return yield* updateInterests(body)
       }
       const match = /^\/v1\/news\/([^/]+)\/(read|notify|why)$/.exec(path)
       if (match) {
@@ -471,7 +486,7 @@ export function createNews(deps: NewsDependencies): NewsService {
   const webhook = (headers: Headers, body: unknown) =>
     Effect.gen(function*() {
       if (
-        !secretMatches(
+        !config.telegramWebhookSecret.trim() || !secretMatches(
           headers.get("x-telegram-bot-api-secret-token") ?? "",
           config.telegramWebhookSecret,
         )
@@ -480,28 +495,15 @@ export function createNews(deps: NewsDependencies): NewsService {
           newsFailure("NEWS_WEBHOOK_AUTH", "Invalid Telegram webhook secret"),
         )
       }
-      const update = asObject(body),
-        message = asObject(update?.message),
-        callback = asObject(update?.callback_query),
-        callbackMessage = asObject(callback?.message)
-      const envelope = message ?? callbackMessage,
-        sender = asObject(message?.from ?? callback?.from),
-        chat = asObject(envelope?.chat)
-      const senderId = telegramId(sender?.id), chatId = telegramId(chat?.id)
-      if (
-        !update
-        || typeof update.update_id !== "number"
-        || !Number.isSafeInteger(update.update_id)
-        || update.update_id < 0
-        || senderId !== config.telegramOwnerId
-        || chatId !== config.telegramOwnerId
-        || chat?.type !== "private"
-      ) {
+      const { update, message, callback, chatId, senderId } = yield* attempt(() =>
+        telegramEnvelope(body)
+      )
+      const expectedId = subscriptionId === legacySubscriptionId
+        ? config.telegramOwnerId
+        : subscriptionId.slice("telegram:".length)
+      if (senderId !== expectedId) {
         return yield* Effect.fail(
-          newsFailure(
-            "NEWS_WEBHOOK_OWNER",
-            "Only the configured owner's private chat is supported",
-          ),
+          newsFailure("NEWS_WEBHOOK_OWNER", "Telegram sender does not own this subscription"),
         )
       }
       const fresh = yield* attempt(() => {
@@ -516,7 +518,16 @@ export function createNews(deps: NewsDependencies): NewsService {
       })
       if (!fresh) return { ok: true } as const
       const text = typeof message?.text === "string" ? message.text : ""
+      if (text.length > 512) {
+        return yield* Effect.fail(newsFailure("NEWS_COMMAND", "News commands are limited to 512 characters"))
+      }
       const start = /^\/start ([A-Za-z0-9_-]{32})$/.exec(text)
+      if (text.startsWith("/start ") && (
+        !start || subscriptionId !== legacySubscriptionId
+        || senderId !== config.telegramOwnerId
+      )) {
+        return yield* Effect.fail(newsFailure("NEWS_PAIR_INVALID", "Only the configured owner can redeem an owner pairing challenge"))
+      }
       if (start) {
         yield* attempt(() =>
           store.transaction(() => {
@@ -542,12 +553,29 @@ export function createNews(deps: NewsDependencies): NewsService {
         )
         return { ok: true } as const
       }
+      if (text === "/start") {
+        yield* attempt(() => store.transaction(() => {
+          const row = store.subscription()
+          if (row.chat_id !== null && row.chat_id !== chatId) {
+            throw newsFailure("NEWS_PAIR_INVALID", "This subscription is linked to another private chat")
+          }
+          if (row.chat_id === null) {
+            store.run(
+              "UPDATE news_subscriptions SET chat_id=?,version=version+1,updated_at=? WHERE id=?",
+              chatId,
+              now(),
+              subscriptionId,
+            )
+          }
+        }))
+        return { ok: true } as const
+      }
       const row = yield* attempt(() => store.subscription())
       if (row.chat_id !== chatId) {
         return yield* Effect.fail(
           newsFailure(
             "NEWS_PAIR_REQUIRED",
-            "Pair through the authenticated glasses app first",
+            "Start this bot in your own private chat with /start first",
           ),
         )
       }
@@ -566,6 +594,8 @@ export function createNews(deps: NewsDependencies): NewsService {
           mutedUntil: current.mutedUntil,
           quietHours: current.quietHours,
         })
+      } else if (/^\/(?:watch|unwatch|exclude|reset)(?: |$)/.test(text)) {
+        yield* personalize(text)
       } else if (/^\/mute(?: (\d{1,5}))?$/.test(text)) {
         const minutes = Number(text.split(" ")[1] ?? 60)
         if (minutes < 1 || minutes > 43_200) {
@@ -583,6 +613,10 @@ export function createNews(deps: NewsDependencies): NewsService {
           quietHours: current.quietHours,
         })
       } else if (callback) {
+        if (typeof callback.data !== "string" || callback.data.length > 64
+          || typeof callback.id !== "string" || callback.id.length === 0 || callback.id.length > 256) {
+          return yield* Effect.fail(newsFailure("NEWS_CALLBACK", "Invalid news callback"))
+        }
         const data = typeof callback.data === "string" ? callback.data : ""
         if (data.startsWith("read:")) {
           yield* attempt(() => {
@@ -619,7 +653,7 @@ export function createNews(deps: NewsDependencies): NewsService {
                 current.enabled
                   ? "enabled"
                   : "disabled"
-              }. Edit interests and quiet hours on your glasses; /unsubscribe stops delivery.`
+              }. /watch <okx|ibkr> <id>; /unsubscribe stops delivery.`
               : "Saved",
           )
         }
@@ -627,7 +661,7 @@ export function createNews(deps: NewsDependencies): NewsService {
         return yield* Effect.fail(
           newsFailure(
             "NEWS_COMMAND",
-            "Only /subscribe, /unsubscribe, /mute and news callbacks are supported; no trading or chat replies",
+            "Use /start, /watch <okx|ibkr> <instrument-id>, /unwatch, /exclude <topic-id>, /reset, /subscribe, /unsubscribe or /mute; no trading or chat replies",
           ),
         )
       }
@@ -700,7 +734,7 @@ export function createNews(deps: NewsDependencies): NewsService {
         }
       })
       .pipe(
-        Effect.timeout("40 seconds"),
+        Effect.timeout("8 seconds"),
         Effect.mapError(error =>
           Schema.is(NewsError)(error)
             ? error
@@ -721,16 +755,18 @@ export function createNews(deps: NewsDependencies): NewsService {
           if (!subscription.enabled) return "disabled"
           if (
             store.get<{ bucket: number }>(
-              "SELECT bucket FROM news_jobs WHERE status='running' AND expires_at>? LIMIT 1",
+              "SELECT bucket FROM news_jobs WHERE subscription_id=? AND status='running' AND expires_at>? LIMIT 1",
+              subscriptionId,
               now(),
             )
           ) return "busy"
           return store
               .run(
-                "INSERT OR IGNORE INTO news_jobs(bucket,owner,expires_at,status) VALUES (?,?,?,'running')",
+                "INSERT OR IGNORE INTO news_jobs(subscription_id,bucket,owner,expires_at,status) VALUES (?,?,?,?,'running')",
+                subscriptionId,
                 bucket,
                 owner,
-                now() + 40_000,
+                now() + 8_000,
               )
               .changes
             ? "claimed"
@@ -743,7 +779,8 @@ export function createNews(deps: NewsDependencies): NewsService {
       const work = runNewsJob(owner, bucket)
       const finalizeJob = Effect.sync(() => {
         store.run(
-          "UPDATE news_jobs SET status='completed' WHERE bucket=? AND owner=? AND status='running'",
+          "UPDATE news_jobs SET status='completed' WHERE subscription_id=? AND bucket=? AND owner=? AND status='running'",
+          subscriptionId,
           bucket,
           owner,
         )
@@ -752,8 +789,9 @@ export function createNews(deps: NewsDependencies): NewsService {
         Effect.tapError(error =>
           attempt(() =>
             store.run(
-              "UPDATE news_jobs SET status='failed',error_code=? WHERE bucket=? AND owner=? AND status='running'",
+              "UPDATE news_jobs SET status='failed',error_code=? WHERE subscription_id=? AND bucket=? AND owner=? AND status='running'",
               error.code,
+              subscriptionId,
               bucket,
               owner,
             )
@@ -879,7 +917,7 @@ export function createNews(deps: NewsDependencies): NewsService {
       })
     })
   const authenticateCron = (token: string) =>
-    secretMatches(token, config.cronToken)
+    config.cronToken.trim().length > 0 && secretMatches(token, config.cronToken)
       ? Effect.void
       : Effect.fail(
         newsFailure("NEWS_CRON_AUTH", "Invalid private news scheduler token"),
@@ -894,4 +932,66 @@ export function createNews(deps: NewsDependencies): NewsService {
     recordResearchEvidence,
     readiness,
   }
+}
+
+/** Telegram identities are selected only after webhook authentication and private-chat verification. */
+export function createNews(deps: NewsDependencies): NewsService {
+  const now = deps.now ?? (() => Effect.runSync(Clock.currentTimeMillis))
+  const owner = createSubscriberNews(deps, legacySubscriptionId)
+  const store = createNewsStore(deps.db, now)
+  const subscriber = (scope: string) => scope === legacySubscriptionId
+    ? owner
+    : createSubscriberNews({
+      ...deps,
+      holdings: () => Effect.succeed({ assets: [], verifiedAt: now() }),
+    }, scope)
+  const webhook: NewsService["webhook"] = (headers, body) => Effect.gen(function*() {
+    if (!deps.config.telegramWebhookSecret.trim() || !secretMatches(
+      headers.get("x-telegram-bot-api-secret-token") ?? "",
+      deps.config.telegramWebhookSecret,
+    )) {
+      return yield* Effect.fail(newsFailure("NEWS_WEBHOOK_AUTH", "Invalid Telegram webhook secret"))
+    }
+    const { senderId } = yield* attempt(() => telegramEnvelope(body))
+    const scope = senderId === deps.config.telegramOwnerId
+      ? legacySubscriptionId
+      : `telegram:${senderId}`
+    return yield* subscriber(scope).webhook(headers, body)
+  })
+  const tick: NewsService["tick"] = () => Effect.gen(function*() {
+    if (!deps.config.cronToken.trim()) {
+      return { status: "disabled", searched: 0, accepted: 0 }
+    }
+    const bucket = Math.floor(now() / 60_000)
+    const subscriptions = yield* attempt(() => store.all<{ id: string }>(
+      "SELECT s.id FROM news_subscriptions s LEFT JOIN news_jobs j ON j.subscription_id=s.id WHERE s.enabled=1 AND NOT EXISTS (SELECT 1 FROM news_jobs current WHERE current.subscription_id=s.id AND current.bucket=?) GROUP BY s.id ORDER BY COALESCE(MAX(j.bucket),-1),s.updated_at,s.id LIMIT 5",
+      bucket,
+    ))
+    if (subscriptions.length === 0) {
+      const state = yield* attempt(() => ({
+        enabled: store.get<{ n: number }>("SELECT COUNT(*) AS n FROM news_subscriptions WHERE enabled=1")!.n,
+        busy: store.get<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM news_jobs j JOIN news_subscriptions s ON s.id=j.subscription_id WHERE s.enabled=1 AND j.status='running' AND j.expires_at>?",
+          now(),
+        )!.n > 0,
+      }))
+      return { status: state.enabled === 0 ? "disabled" : state.busy ? "busy" : "replayed", searched: 0, accepted: 0 }
+    }
+    let searched = 0, accepted = 0, status = "empty"
+    let failure: NewsError | undefined
+    for (const subscription of subscriptions) {
+      const result = yield* subscriber(subscription.id).tick().pipe(
+        Effect.catch(error => {
+          failure ??= error
+          return Effect.succeed({ status: "failed", searched: 0, accepted: 0 })
+        }),
+      )
+      searched += result.searched
+      accepted += result.accepted
+      if (subscriptions.length === 1 || result.status === "completed") status = result.status
+    }
+    if (failure) return yield* Effect.fail(failure)
+    return { status, searched, accepted }
+  })
+  return { ...owner, webhook, tick }
 }

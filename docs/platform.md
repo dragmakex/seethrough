@@ -68,6 +68,7 @@ Server (`src/server`):
 - On-demand `search_news` applies the same headline/alias content match as scheduled discovery before citing a story.
 - The public website and Even App setup use only the supplied kit’s light palette, regardless of system appearance. The website is limited to concise features and installation; setup retains pairing/status and optional Telegram handoff. Native G2 rendering keeps the kit’s monochrome hardware treatment.
 - Website motion uses native smooth anchor scrolling, a short staggered hero entrance, progressive CSS scroll reveals and restrained CTA hover/press feedback. All movement is gated by `prefers-reduced-motion: no-preference`; unsupported scroll-timeline browsers retain visible static content. No scroll interception or animation dependency.
+- Multi-user Telegram news binds each verified private sender/chat to its own subscription, explicit watchlist, personalized cited results and delivery controls. Legacy G2 owner linking remains separate; public subscribers cannot inherit owner holdings or research. Versioned migration preserves old jobs and UNKNOWN delivery states. Provider delivery and multi-user acceptance against the live bot still require deployment evidence.
 
 G2 (`apps/g2`):
 

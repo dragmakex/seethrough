@@ -233,7 +233,8 @@ test("rotating due assets cap ten without starving the eleventh and overlapping 
     },
   })
   store.run(
-    "INSERT INTO news_jobs(bucket,owner,expires_at,status) VALUES (?,?,?,'running')",
+    "INSERT INTO news_jobs(subscription_id,bucket,owner,expires_at,status) VALUES (?,?,?,?,'running')",
+    subscriptionId,
     Math.floor(clock / 60_000),
     "other",
     clock + 40_000,
