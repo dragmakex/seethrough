@@ -1,0 +1,90 @@
+# Dependencies
+node_modules
+bun.lockb
+
+# Build outputs
+dist
+.output
+.nitro
+.vinxi
+.tanstack
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Editor directories
+.vscode
+.idea
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Testing
+coverage
+.vitest
+
+# Git
+.git
+.gitignore
+
+# Documentation
+*.md
+!README.md
+!prompts/TRADER.md
+!prompts/NEWS.md
+!public/BACKEND_SETUP.md
+
+# Docker
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# CI/CD
+.github
+.gitlab-ci.yml
+
+# Temporary files
+tmp
+temp
+*.tmp
+
+# Local references, original metadata, private lane/runtime state
+.jj
+.repos
+.jj-workspaces
+.worktrees
+**/.git
+**/data
+**/recordings
+**/gateway-settings
+**/artifacts
+*.ehpk
+.env.*
+!.env.example
+!.env.telemetry.example
+
+# Private credentials and deployment state
+.ssh
+.credentials
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+*.tfstate*
+.terraform

@@ -1,0 +1,15 @@
+# Merge with infra/app/compose.yaml. Supply an actually reviewed CPU image digest.
+services:
+  stt:
+    image: ghcr.io/speaches-ai/speaches@${STT_IMAGE_DIGEST:?Set the verified CPU image sha256 digest for the VPS architecture}
+    restart: unless-stopped
+    environment:
+      WHISPER__INFERENCE_DEVICE: cpu
+    volumes:
+      - stt_models:/home/ubuntu/.cache/huggingface/hub
+    expose:
+      - "8000"
+    networks:
+      - private
+volumes:
+  stt_models:

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1"
+    />
+    <meta
+      name="referrer"
+      content="no-referrer"
+    />
+    <meta
+      name="color-scheme"
+      content="light"
+    />
+    <title>SeeThrough · Clarity before every move.</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img
+          src="./logo-mark.svg"
+          alt="SeeThrough Aperture"
+          width="100"
+          height="60"
+        />
+        <div>
+          <h1>SeeThrough</h1>
+          <p>Clarity before every move.</p>
+        </div>
+      </header>
+      <p class="eyebrow">EVEN APP · INITIAL SETUP</p>
+      <p
+        id="status"
+        role="status"
+        aria-live="polite"
+      >
+        Open in the Even App to pair with your backend.
+      </p>
+      <form id="pair-form">
+        <h2>Pair your session</h2>
+        <label for="code">Six-digit pairing code</label>
+        <div class="row">
+          <input
+            id="code"
+            name="code"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            autocomplete="one-time-code"
+            required
+          />
+          <button type="submit">Pair</button>
+        </div>
+        <p class="hint">
+          Use the single-use code from your server.
+        </p>
+      </form>
+      <section aria-labelledby="session-heading">
+        <h2 id="session-heading">Session</h2>
+        <p
+          id="connection"
+          class="hint"
+        >
+          Not connected
+        </p>
+        <button
+          id="logout"
+          class="secondary"
+          type="button"
+          disabled
+        >
+          Forget this session
+        </button>
+      </section>
+      <section
+        id="telegram-setup"
+        hidden
+        aria-labelledby="telegram-heading"
+      >
+        <h2 id="telegram-heading">Connect Telegram news</h2>
+        <p class="hint">
+          Open your private bot and tap Start. Pairing does not subscribe you;
+          enable news and personalization separately on G2.
+        </p>
+        <a
+          id="telegram-link"
+          rel="noreferrer noopener"
+          target="_blank"
+        >Open private Telegram bot</a>
+        <p
+          id="telegram-expiry"
+          class="hint"
+        >
+        </p>
+      </section>
+      <footer>
+        Research and trade reviews stay on G2. News is optional.
+      </footer>
+    </main>
+    <script
+      type="module"
+      src="/src/main.ts"
+    ></script>
+  </body>
+</html>

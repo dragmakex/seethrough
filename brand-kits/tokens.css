@@ -1,0 +1,77 @@
+/* ==========================================================================
+   SeeThrough — Aperture Design System Tokens (Apple HIG)
+   ========================================================================== */
+
+:root {
+  /* Core Brand Blues */
+  --st-blue-primary: #007aff;
+  --st-blue-cobalt: #0051d5;
+  --st-blue-hover: #0066e0;
+  --st-blue-mist: #ebf4ff;
+  --st-blue-tint-12: rgba(0, 122, 255, 0.12);
+  --st-blue-tint-08: rgba(0, 122, 255, 0.08);
+
+  /* Light Mode Surfaces & Ink */
+  --st-canvas: #eef2f6;
+  --st-surface: #ffffff;
+  --st-surface-secondary: #f5f7fa;
+  --st-border: #e5eaf0;
+  --st-border-subtle: rgba(0, 122, 255, 0.08);
+  --st-ink-primary: #1d1d1f;
+  --st-ink-secondary: #515864;
+  --st-ink-tertiary: #86868b;
+
+  /* Semantic Trading & Safety Signals */
+  --st-gain: #34c759;
+  --st-gain-bg: #eaf9ee;
+  --st-loss: #ff3b30;
+  --st-loss-bg: #ffeceb;
+  --st-warning: #ff9500;
+  --st-warning-bg: #fff5e5;
+
+  /* Typography */
+  --st-font-display:
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue",
+    sans-serif;
+  --st-font-text:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+    sans-serif;
+  --st-font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+
+  /* Radii (Apple Continuous Corner Rhythm) */
+  --st-radius-card: 22px;
+  --st-radius-panel: 16px;
+  --st-radius-control: 12px;
+  --st-radius-pill: 9999px;
+  --st-radius-squircle: 22.5%;
+
+  /* Elevation */
+  --st-shadow-card:
+    0 1px 2px rgba(29, 29, 31, 0.03), 0 10px 28px rgba(15, 35, 70, 0.045);
+  --st-shadow-float:
+    0 4px 12px rgba(29, 29, 31, 0.06), 0 16px 36px rgba(0, 81, 213, 0.10);
+  --st-shadow-icon:
+    0 12px 26px rgba(0, 122, 255, 0.28), 0 2px 6px rgba(0, 81, 213, 0.16);
+}
+
+[data-theme="dark"] {
+  --st-blue-primary: #2997ff;
+  --st-blue-cobalt: #0a84ff;
+  --st-blue-mist: rgba(41, 151, 255, 0.14);
+  --st-canvas: #0a0d12;
+  --st-surface: #141922;
+  --st-surface-secondary: #1c2330;
+  --st-border: rgba(255, 255, 255, 0.10);
+  --st-ink-primary: #f5f5f7;
+  --st-ink-secondary: #a1a7b3;
+  --st-ink-tertiary: #6e7685;
+  --st-gain: #30d158;
+  --st-loss: #ff453a;
+  --st-warning: #ff9f0a;
+}
+
+/* Tabular financial numerals helper */
+.st-tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}

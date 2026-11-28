@@ -1,0 +1,138 @@
+@import "../../../brand-kits/tokens.css";
+
+:root {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+a {
+  color: var(--st-blue-cobalt);
+  text-underline-offset: 0.2em;
+}
+body {
+  margin: 0;
+  color: var(--st-ink-primary);
+  background: var(--st-canvas);
+  font-family: var(--st-font-text);
+}
+main {
+  max-width: 660px;
+  margin: 0 auto;
+  padding: 32px 24px 56px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 20px 0 28px;
+}
+header img {
+  flex: none;
+}
+h1 {
+  margin: 0;
+  font-family: var(--st-font-display);
+  font-size: 32px;
+  font-weight: 600;
+}
+h2 {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0 0 20px;
+}
+p {
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.eyebrow {
+  font-family: var(--st-font-mono);
+  font-size: 12px;
+  color: var(--st-ink-tertiary);
+}
+section, form {
+  padding: 24px;
+  margin: 20px 0;
+  border-radius: var(--st-radius-card);
+  background: var(--st-surface);
+  box-shadow: var(--st-shadow-card);
+}
+label {
+  display: block;
+  font-size: 16px;
+  margin: 14px 0 8px;
+}
+input {
+  color: inherit;
+  background: var(--st-canvas);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius-control);
+  padding: 12px;
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+}
+button {
+  background: var(--st-blue-primary);
+  color: var(--st-surface);
+  border: 0;
+  border-radius: var(--st-radius-control);
+  padding: 13px 18px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:active {
+  background: var(--st-blue-cobalt);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.secondary {
+  background: var(--st-blue-mist);
+  color: var(--st-blue-primary);
+}
+button:focus-visible, input:focus-visible {
+  outline: 3px solid var(--st-blue-primary);
+  outline-offset: 3px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.row input {
+  flex: 1;
+}
+.hint, footer {
+  font-size: 14px;
+  color: var(--st-ink-secondary);
+  line-height: 1.6;
+}
+#status {
+  padding: 16px 0;
+  overflow-wrap: anywhere;
+}
+#logout {
+  margin-top: 16px;
+}
+footer {
+  margin-top: 32px;
+}
+@media (max-width: 420px) {
+  main {
+    padding: 20px 16px 40px;
+  }
+  header {
+    gap: 24px;
+  }
+  section, form {
+    padding: 20px;
+  }
+  .row button {
+    width: 100%;
+  }
+}

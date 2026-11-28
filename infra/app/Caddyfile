@@ -1,0 +1,6 @@
+{$APP_DOMAIN} {
+  redir /g2 /g2/ 308
+  @internal path /internal/*
+  respond @internal 403
+  reverse_proxy app:3000
+}

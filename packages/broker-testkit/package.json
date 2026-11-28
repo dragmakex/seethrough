@@ -1,0 +1,15 @@
+{
+  "name": "@heads-up/broker-testkit",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "bun test src",
+    "typecheck": "bun --bun tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@heads-up/contracts": "workspace:*",
+    "decimal.js": "10.6.0",
+    "effect": "4.0.0-beta.47"
+  }
+}

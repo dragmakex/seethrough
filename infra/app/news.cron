@@ -1,0 +1,5 @@
+# Install as /etc/cron.d/headsup-news only after the private news endpoint is verified.
+# Root-owned /etc/headsup/news-curl.conf (0600) holds its Authorization header.
+SHELL=/bin/sh
+PATH=/usr/bin:/bin
+* * * * * root /usr/bin/curl --config /etc/headsup/news-curl.conf --request POST --url http://127.0.0.1:3000/internal/news/tick --fail --silent --show-error --max-time 45 --output /dev/null

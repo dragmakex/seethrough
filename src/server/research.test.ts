@@ -1,0 +1,428 @@
+/** @effect-diagnostics asyncFunction:skip-file */
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import { describe, expect, it } from "vitest"
+import type { BrokerAdapter } from "../../packages/contracts/src/broker"
+import {
+  HistoryData,
+  PresentationSelection,
+} from "../../packages/contracts/src/research"
+import { createModel, type ModelFetch, readProviderJson } from "./model"
+import { createResearch, ToolResultRegistry } from "./research"
+import { createStt, pcmToWav } from "./stt"
+import { createVoice } from "./voice"
+
+const instrument = {
+  venue: "okx",
+  id: "BTC-USDT",
+  symbol: "BTC",
+  name: "Bitcoin",
+  kind: "spot" as const,
+  quantityUnit: "base_asset" as const,
+  priceCurrency: "USDT",
+  settlementCurrency: "USDT",
+  tickSize: "0.1",
+  lotSize: "0.01",
+  minQuantity: "0.01",
+  contractValue: "1",
+  contractValueCurrency: "BTC",
+  option: null,
+  orderTypes: ["limit" as const],
+}
+const history = {
+  instrument,
+  currency: "USDT",
+  range: "1m" as const,
+  interval: "1d" as const,
+  volumeUnit: "BTC",
+  timezone: "UTC",
+  session: "24x7",
+  adjustment: "none" as const,
+  mode: "delayed" as const,
+  sourceAt: 172800000,
+  receivedAt: 172800001,
+  partial: true,
+  bars: [{
+    at: 0,
+    open: "10.00000000001",
+    high: "12",
+    low: "9",
+    close: "11",
+    volume: null,
+  }, {
+    at: 172800000,
+    open: "11",
+    high: "12",
+    low: "10",
+    close: "12",
+    volume: "2",
+  }],
+}
+function registry() {
+  const r = new ToolResultRegistry("session", "turn", () => "result")
+  r.add({
+    kind: "history",
+    data: history,
+    provider: "okx",
+    venue: "okx",
+    instruments: [{ venue: instrument.venue, id: instrument.id }],
+    sourceAt: history.sourceAt,
+    receivedAt: history.receivedAt,
+    mode: "delayed",
+    currency: "USDT",
+    units: ["BTC"],
+    coverage: "1m/1d",
+  })
+  return r
+}
+describe("research provenance", () => {
+  it("hydrates exact decimals, gaps and source mode without invented points", () => {
+    const result = registry().hydrate({
+      kind: "chart",
+      resultId: "result",
+      itemIds: [],
+    })
+    expect(result.kind).toBe("chart")
+    if (result.kind !== "chart") throw new Error("Expected chart")
+    expect(result.dataset.bars).toEqual(history.bars)
+    expect(result.gaps).toEqual([172800000])
+    expect(result.dataset.mode).toBe("delayed")
+    expect(result.dataset.partial).toBe(true)
+  })
+  it("rejects invented results, citations, component mismatches and executable props", () => {
+    const r = registry()
+    expect(() =>
+      r.hydrate({ kind: "chart", resultId: "other-turn", itemIds: [] })
+    )
+      .toThrow()
+    expect(() =>
+      r.hydrate({
+        kind: "summary",
+        resultIds: ["result"],
+        sourceIds: ["invented"],
+      })
+    )
+      .toThrow()
+    expect(() =>
+      r.hydrate({ kind: "options", resultId: "result", itemIds: [] })
+    )
+      .toThrow()
+    expect(() =>
+      Schema.decodeUnknownSync(PresentationSelection)({
+        kind: "chart",
+        resultId: "result",
+        itemIds: [],
+        svg: "<script>",
+      }, { onExcessProperty: "error" })
+    )
+      .toThrow()
+    expect(() =>
+      new ToolResultRegistry("other-session", "turn", () => "not-current")
+        .hydrate({ kind: "chart", resultId: "result", itemIds: [] })
+    )
+      .toThrow()
+  })
+  it("rejects duplicate/reversed bars, future bars and impossible OHLC", () => {
+    const decode = Schema.decodeUnknownSync(HistoryData)
+    expect(() => decode({ ...history, bars: [...history.bars].reverse() }))
+      .toThrow()
+    expect(() =>
+      decode({ ...history, bars: [history.bars[0], history.bars[0]] })
+    )
+      .toThrow()
+    expect(() =>
+      decode({ ...history, bars: [{ ...history.bars[0], high: "10" }] })
+    )
+      .toThrow()
+    expect(() => decode({ ...history, receivedAt: 1 })).toThrow()
+  })
+})
+describe("bounded audio", () => {
+  const start = {
+    type: "voice.start",
+    requestId: "voice",
+    sampleRate: 16000,
+    channels: 1,
+    format: "s16le",
+  }
+  it("rejects odd individual frames and discards incomplete audio", async () => {
+    const v = createVoice()
+    await Effect.runPromise(v.start(start))
+    await expect(Effect.runPromise(v.frame(new Uint8Array([1]))))
+      .rejects
+      .toBeDefined()
+    await expect(Effect.runPromise(v.end("voice"))).rejects.toBeDefined()
+    await Effect.runPromise(v.start({ ...start, requestId: "next" }))
+    expect(await Effect.runPromise(v.end("next"))).toEqual(new Uint8Array())
+  })
+  it("bounds wall time and byte count, cancels without concatenating utterances", async () => {
+    let time = 0
+    const v = createVoice({ now: () => time })
+    await Effect.runPromise(v.start(start))
+    await Effect.runPromise(v.frame(new Uint8Array(32000)))
+    v.cancel("voice")
+    await expect(Effect.runPromise(v.frame(new Uint8Array(2))))
+      .rejects
+      .toBeDefined()
+    await Effect.runPromise(v.start(start))
+    time = 8001
+    await expect(Effect.runPromise(v.end("voice"))).rejects.toBeDefined()
+    time = 0
+    await Effect.runPromise(v.start(start))
+    for (let i = 0; i < 8; i++) {
+      await Effect.runPromise(v.frame(new Uint8Array(32000)))
+    }
+    await expect(Effect.runPromise(v.frame(new Uint8Array(2))))
+      .rejects
+      .toBeDefined()
+  })
+  it("wraps s16le PCM once with exact RIFF rates and sample bytes", () => {
+    const wav = pcmToWav(new Uint8Array([0xff, 0x7f, 0, 0x80]))
+    const view = new DataView(wav.buffer)
+    expect(new TextDecoder().decode(wav.subarray(0, 4))).toBe("RIFF")
+    expect(view.getUint32(4, true)).toBe(40)
+    expect(view.getUint16(22, true)).toBe(1)
+    expect(view.getUint32(24, true)).toBe(16000)
+    expect(view.getUint32(28, true)).toBe(32000)
+    expect(view.getUint16(34, true)).toBe(16)
+    expect(wav.subarray(44)).toEqual(new Uint8Array([0xff, 0x7f, 0, 0x80]))
+    expect(() => pcmToWav(new Uint8Array(256002))).toThrow()
+  })
+  it("sends only private multipart WAV; silence never calls a provider", async () => {
+    let calls = 0
+    const stt = createStt({
+      baseUrl: "http://stt:8000/v1",
+      model: "configured",
+    }, {
+      fetch: (async (url, init) => {
+        calls++
+        expect(url).toBe("http://stt:8000/v1/audio/transcriptions")
+        expect(init?.signal).toBeDefined()
+        const form = init?.body as FormData
+        expect(form.get("model")).toBe("configured")
+        expect((form.get("file") as Blob).size).toBe(48)
+        return Response.json({ text: "  buy fifteen  " })
+      }) as ModelFetch,
+    })
+    expect(await Effect.runPromise(stt.transcribe(new Uint8Array()))).toBe("")
+    expect(calls).toBe(0)
+    expect(await Effect.runPromise(stt.transcribe(new Uint8Array(4)))).toBe(
+      "buy fifteen",
+    )
+    expect(calls).toBe(1)
+  })
+})
+describe("hostile model transport", () => {
+  it("never substitutes configuration or accepts malformed tool payloads", async () => {
+    let calls = 0
+    const missing = createModel({ baseUrl: "", apiKey: "", model: "" }, {
+      fetch: (async () => {
+        calls++
+        return Response.json({})
+      }) as ModelFetch,
+    })
+    await expect(Effect.runPromise(missing.complete([], [])))
+      .rejects
+      .toBeDefined()
+    expect(calls).toBe(0)
+    const hostile = createModel({
+      baseUrl: "https://configured.example/v1",
+      apiKey: "server-only",
+      model: "configured",
+    }, {
+      fetch: (async (_url, init) => {
+        expect(init?.signal).toBeDefined()
+        return Response.json({
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [{
+                id: "bad",
+                type: "function",
+                function: { name: "present", arguments: "{}", html: "hostile" },
+              }],
+            },
+          }],
+        })
+      }) as ModelFetch,
+    })
+    await expect(Effect.runPromise(hostile.complete([], [])))
+      .rejects
+      .toBeDefined()
+  })
+})
+
+describe("research tool loop authority", () => {
+  function harness(
+    replies: readonly {
+      content: string | null
+      tool_calls: readonly {
+        id: string
+        type: "function"
+        function: { name: string; arguments: string }
+      }[]
+    }[],
+  ) {
+    let accountReads = 0
+    let proposals = 0
+    let writes = 0
+    const unavailable = () => Effect.die("Unexpected broker method")
+    const broker: BrokerAdapter = {
+      capabilities: {
+        venue: "okx",
+        label: "OKX demo",
+        environment: "demo",
+        kinds: ["spot"],
+        canRead: true,
+        canPlace: true,
+        canCancel: true,
+      },
+      connect: unavailable,
+      disconnect: unavailable,
+      search: unavailable,
+      quote: unavailable,
+      positions: unavailable,
+      orders: unavailable,
+      preview: unavailable,
+      reconcile: unavailable,
+      account: () => {
+        accountReads++
+        return Effect.succeed({
+          venue: "okx",
+          accountId: "owned",
+          environment: "demo",
+          equity: null,
+          dayPnl: null,
+          available: [],
+          receivedAt: 1,
+        })
+      },
+      submit: () => {
+        writes++
+        return unavailable()
+      },
+      cancel: () => {
+        writes++
+        return unavailable()
+      },
+    }
+    let round = 0
+    const app = createResearch({
+      runtimePrompt:
+        "Offline research authority test. Never confirm broker writes.",
+      brokers: new Map([["okx", broker]]),
+      markets: new Map(),
+      model: {
+        complete: () =>
+          Effect.succeed(
+            replies[round++] ?? { content: "invalid", tool_calls: [] },
+          ),
+      },
+      propose: () => {
+        proposals++
+        return unavailable()
+      },
+      setAlert: unavailable,
+    })
+    return { app, counts: () => ({ accountReads, proposals, writes }) }
+  }
+  it("rejects unknown confirm tools and spoken yes cannot submit", async () => {
+    const h = harness([{
+      content: null,
+      tool_calls: [{
+        id: "call",
+        type: "function",
+        function: { name: "confirm", arguments: "{}" },
+      }],
+    }])
+    await expect(
+      Effect.runPromise(h
+        .app
+        .respond("owner", { text: "yes", venue: "okx", requestId: "turn" })),
+    )
+      .rejects
+      .toBeDefined()
+    expect(h.counts()).toEqual({ accountReads: 0, proposals: 0, writes: 0 })
+  })
+  it("enforces the eight-call ceiling before executing a ninth read", async () => {
+    const replies = [0, 1, 2].map(round => ({
+      content: null,
+      tool_calls: [0, 1, 2].map(i => ({
+        id: `${round}:${i}`,
+        type: "function" as const,
+        function: { name: "get_account", arguments: "{\"venue\":\"okx\"}" },
+      })),
+    }))
+    const h = harness(replies)
+    await expect(
+      Effect.runPromise(h
+        .app
+        .respond("owner", {
+          text: "Account?",
+          venue: "okx",
+          requestId: "turn",
+        })),
+    )
+      .rejects
+      .toBeDefined()
+    expect(h.counts()).toEqual({ accountReads: 6, proposals: 0, writes: 0 })
+  })
+  it("fails malformed tool JSON without provider reads or a text fallback", async () => {
+    const h = harness([{
+      content: null,
+      tool_calls: [{
+        id: "call",
+        type: "function",
+        function: { name: "get_account", arguments: "{not-json}" },
+      }],
+    }])
+    await expect(
+      Effect.runPromise(h
+        .app
+        .respond("owner", {
+          text: "Account?",
+          venue: "okx",
+          requestId: "turn",
+        })),
+    )
+      .rejects
+      .toBeDefined()
+    expect(h.counts()).toEqual({ accountReads: 0, proposals: 0, writes: 0 })
+  })
+})
+
+describe("network cancellation", () => {
+  it("aborts the configured model request when the owning Effect is canceled", async () => {
+    let observed: AbortSignal | undefined
+    const model = createModel({
+      baseUrl: "https://configured.example/v1",
+      apiKey: "private",
+      model: "configured",
+    }, {
+      fetch: (async (_url, init) => {
+        observed = init?.signal ?? undefined
+        const { promise, reject } = Promise.withResolvers<Response>()
+        if (observed?.aborted) reject(new Error("aborted"))
+        else {observed?.addEventListener(
+            "abort",
+            () => reject(new Error("aborted")),
+            { once: true },
+          )}
+        return await promise
+      }) as ModelFetch,
+    })
+    const controller = new AbortController()
+    const pending = Effect.runPromise(model.complete([], []), {
+      signal: controller.signal,
+    })
+    await Promise.resolve()
+    controller.abort()
+    await expect(pending).rejects.toBeDefined()
+    expect(observed?.aborted).toBe(true)
+  })
+  it("rejects oversized provider JSON rather than buffering unbounded output", async () => {
+    await expect(readProviderJson(new Response("\"01234567890123456789\""), 8))
+      .rejects
+      .toMatchObject({ code: "PROVIDER_BOUNDS" })
+  })
+})

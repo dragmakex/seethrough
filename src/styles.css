@@ -1,0 +1,293 @@
+@import "tailwindcss";
+@import "../brand-kits/tokens.css";
+
+/* The existing semantic design-system boundary maps to the supplied kit once. */
+@theme inline {
+  --color-bg-canvas: var(--st-canvas);
+  --color-bg-surface: var(--st-surface);
+  --color-bg-subtle: var(--st-surface-secondary);
+  --color-bg-accent: var(--st-blue-mist);
+  --color-bg-danger: var(--st-loss-bg);
+  --color-bg-success: var(--st-gain-bg);
+  --color-text-primary: var(--st-ink-primary);
+  --color-text-secondary: var(--st-ink-secondary);
+  --color-text-muted: var(--st-ink-tertiary);
+  --color-text-on-accent: var(--st-blue-cobalt);
+  --color-border-default: var(--st-border);
+  --color-border-strong: var(--st-ink-tertiary);
+  --color-border-danger: var(--st-loss);
+  --color-accent-solid: var(--st-blue-primary);
+  --color-danger-solid: var(--st-loss);
+  --color-success-solid: var(--st-gain);
+  --color-accent-wash: var(--st-blue-tint-12);
+  --color-success-wash: var(--st-gain-bg);
+  --color-danger-wash: var(--st-loss-bg);
+  --color-focus-ring: var(--st-blue-primary);
+  --spacing-2xs: 0.25rem;
+  --spacing-xs: 0.5rem;
+  --spacing-s: 0.75rem;
+  --spacing-m: 1rem;
+  --spacing-l: 1.5rem;
+  --spacing-xl: 2rem;
+  --spacing-2xl: 3rem;
+  --radius-sm: var(--st-radius-control);
+  --radius-md: var(--st-radius-control);
+  --radius-lg: var(--st-radius-card);
+  --radius-full: var(--st-radius-pill);
+  --shadow-sm: var(--st-shadow-card);
+  --shadow-md: var(--st-shadow-float);
+  --font-sans: var(--st-font-text);
+  --font-mono: var(--st-font-mono);
+}
+
+:root {
+  color-scheme: light;
+}
+
+@layer base {
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--st-canvas);
+    color: var(--st-ink-primary);
+    font-family: var(--st-font-text);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  a {
+    color: var(--st-blue-cobalt);
+    text-underline-offset: 0.2em;
+  }
+  button, input {
+    font: inherit;
+  }
+  #app, body, html {
+    min-height: 100%;
+  }
+}
+
+/* Public information only; operational controls live on G2. */
+.landing {
+  overflow-wrap: anywhere;
+}
+.landing-width {
+  width: min(960px, calc(100% - 48px));
+  margin-inline: auto;
+}
+.landing a:focus-visible {
+  outline: 3px solid var(--st-blue-primary);
+  outline-offset: 5px;
+}
+.landing-skip {
+  position: absolute;
+  top: -100px;
+  left: 24px;
+  padding: 12px;
+  background: var(--st-surface);
+}
+.landing-skip:focus {
+  top: 12px;
+}
+.landing-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-block: 28px;
+}
+.landing-header img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.landing-header nav {
+  display: flex;
+  gap: 24px;
+  font-size: 14px;
+}
+.landing-header a, .landing-primary {
+  text-decoration: none;
+}
+.landing-header a:hover, .landing-footer a:hover {
+  text-decoration: underline;
+}
+.landing-hero {
+  padding-block: 64px;
+  max-width: 680px;
+}
+.landing-eyebrow {
+  color: var(--st-blue-cobalt);
+  font: 12px var(--st-font-mono);
+  letter-spacing: 0.06em;
+  margin: 0 0 20px;
+}
+.landing h1, .landing h2, .landing h3 {
+  font-family: var(--st-font-display);
+  font-weight: 600;
+}
+.landing h1 {
+  font-size: clamp(40px, 6vw, 64px);
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+  margin: 0 0 24px;
+}
+.landing-intro {
+  max-width: 570px;
+  font-size: 20px;
+  line-height: 1.6;
+  color: var(--st-ink-secondary);
+  margin: 0 0 28px;
+}
+.landing-primary {
+  display: inline-block;
+  padding: 14px 24px;
+  border-radius: var(--st-radius-pill);
+  color: var(--st-surface);
+  background: var(--st-blue-primary);
+  font-weight: 600;
+}
+.landing-primary:hover {
+  background: var(--st-blue-cobalt);
+}
+.landing-section {
+  padding-block: 36px;
+  scroll-margin-top: 24px;
+}
+.landing h2 {
+  font-size: 28px;
+  letter-spacing: -0.025em;
+  margin: 0 0 24px;
+}
+.landing h3 {
+  font-size: 18px;
+  line-height: 1.4;
+  margin: 0 0 8px;
+}
+.landing-features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.landing-features article {
+  padding: 24px;
+  border-radius: var(--st-radius-card);
+  background: var(--st-surface);
+  box-shadow: var(--st-shadow-card);
+}
+.landing-feature-icon {
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 16px;
+  color: var(--st-blue-primary);
+}
+.landing-features p, .landing-install p, .landing-description {
+  color: var(--st-ink-secondary);
+  font-size: 16px;
+  line-height: 1.6;
+  margin: 0;
+}
+.landing-install {
+  padding-left: 24px;
+  margin-block: 24px;
+}
+.landing-install li {
+  padding-left: 8px;
+  margin-bottom: 24px;
+}
+.landing-install li::marker {
+  color: var(--st-blue-cobalt);
+  font-family: var(--st-font-mono);
+}
+.landing code {
+  font-family: var(--st-font-mono);
+  font-size: 0.9em;
+}
+.landing-note, .landing-footer {
+  color: var(--st-ink-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.landing-note {
+  margin: 24px 0 0;
+}
+.landing-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--st-border);
+  padding-block: 24px;
+}
+.landing-footer p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .landing-header {
+    flex-wrap: wrap;
+  }
+  .landing-header img {
+    width: 180px;
+  }
+  .landing-hero {
+    padding-block: 40px;
+  }
+  .landing-features {
+    grid-template-columns: 1fr;
+  }
+  .landing-section {
+    padding-block: 28px;
+  }
+}
+
+/* Motion is progressive enhancement: native scrolling, no animation runtime. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+  .landing-hero > * {
+    animation: landing-arrive 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .landing-hero > :nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .landing-hero > :nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .landing-hero > :nth-child(4) {
+    animation-delay: 180ms;
+  }
+  .landing-primary {
+    transition: background-color 180ms ease-out, scale 180ms ease-out;
+  }
+  .landing-primary:active {
+    scale: 0.98;
+  }
+  .landing-header nav a, .landing-footer a {
+    transition: color 180ms ease-out;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .landing-primary:hover {
+      scale: 1.02;
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .landing-section > h2, .landing-features article, .landing-install li {
+      animation: landing-arrive 1s linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+
+@keyframes landing-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120" fill="none" role="img" aria-label="SeeThrough logo mark">
+  <!-- Outer almond eye contour -->
+  <path d="M 14 60 C 44 11, 156 11, 186 60 C 156 109, 44 109, 14 60 Z" stroke="#007AFF" stroke-width="10.5" stroke-linejoin="round"/>
+  <!-- Concentric circular iris -->
+  <circle cx="100" cy="60" r="38" stroke="#007AFF" stroke-width="9.5"/>
+  <!-- Left candlestick -->
+  <line x1="78" y1="41" x2="78" y2="79" stroke="#007AFF" stroke-width="3.6" stroke-linecap="round"/>
+  <rect x="72.5" y="49" width="11" height="22" rx="4" fill="#007AFF"/>
+  <!-- Center tall candlestick -->
+  <line x1="100" y1="29" x2="100" y2="91" stroke="#007AFF" stroke-width="3.6" stroke-linecap="round"/>
+  <rect x="94" y="38" width="12" height="44" rx="4" fill="#007AFF"/>
+  <!-- Right candlestick -->
+  <line x1="122" y1="38" x2="122" y2="82" stroke="#007AFF" stroke-width="3.6" stroke-linecap="round"/>
+  <rect x="116.5" y="45" width="11" height="28" rx="4" fill="#007AFF"/>
+</svg>

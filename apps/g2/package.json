@@ -1,0 +1,22 @@
+{
+  "name": "@heads-up/g2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --bun vite --host 0.0.0.0 --port 5173",
+    "build": "bun --bun vite build",
+    "pack": "bun run --bun evenhub pack dist/app.json dist --sdk-ver 0.0.16 -o see-through.ehpk",
+    "test": "bun test src",
+    "typecheck": "bun --bun tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@heads-up/contracts": "workspace:*",
+    "@evenrealities/even_hub_sdk": "0.0.16",
+    "effect": "4.0.0-beta.47"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "0.2.0",
+    "@evenrealities/evenhub-simulator": "0.9.5",
+    "vite": "7.3.1"
+  }
+}

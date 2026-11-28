@@ -1,0 +1,47 @@
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: https://${APP_DOMAIN:?Set APP_DOMAIN to the VPS DNS name}
+    restart: unless-stopped
+    env_file: ${APP_ENV_FILE:?Set APP_ENV_FILE to an absolute server env file}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATA_DIR: /app/data
+    volumes:
+      - app_data:/app/data
+    expose:
+      - "3000"
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - edge
+      - private
+  caddy:
+    # caddy:2.10.2 multi-arch index digest, resolved from the Docker Hub registry on 2026-11-28.
+    image: caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN to the VPS DNS name}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks:
+      - edge
+volumes:
+  app_data:
+  caddy_data:
+  caddy_config:
+networks:
+  edge:
+  private:

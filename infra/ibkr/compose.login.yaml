@@ -1,0 +1,12 @@
+# Explicitly opt in only during supervised login/maintenance, then recreate without this overlay.
+services:
+  ib-gateway:
+    environment:
+      VNC_SERVER_PASSWORD_FILE: /run/secrets/ibkr_vnc_password
+    secrets:
+      - ibkr_vnc_password
+    ports:
+      - "127.0.0.1:5900:5900"
+secrets:
+  ibkr_vnc_password:
+    file: ${IBKR_VNC_PASSWORD_FILE:?Set an owner-only temporary VNC password file}
