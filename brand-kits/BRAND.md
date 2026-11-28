@@ -18,10 +18,14 @@ The **Aperture** mark fuses a clean horizontal optical eye outline with a circul
 | Horizontal Lockup    | [`svg/logo-lockup-horizontal.svg`](./svg/logo-lockup-horizontal.svg) | Web navigation bars, documents                |
 | Stacked Lockup       | [`svg/logo-lockup-stacked.svg`](./svg/logo-lockup-stacked.svg)       | Covers, onboarding, hardware packaging        |
 | Apple App Icon       | [`svg/app-icon.svg`](./svg/app-icon.svg)                             | iOS / macOS / web app squircle icon           |
+| Full-bleed App Icon | [`svg/logo-app-bleed.svg`](./svg/logo-app-bleed.svg) | Third-party surfaces that apply their own corner mask |
+| Upload PNG (1024px) | [`png/seethrough-logo.png`](./png/seethrough-logo.png) | Raster export of the full-bleed icon for submissions |
 
 - **Clearspace:** Maintain at least `0.5×` the iris diameter on all sides.
 - **Minimum size:** `24px` width for full mark with wicks; `16px` favicon inside squircle.
 - **Never:** distort proportions, add drop-shadow neon glows, rotate the eye, or substitute different candlestick counts.
+
+The full-bleed icon preserves the app icon’s mark, geometry and gradient, without pre-rounded corners. Use it for upload platforms such as DoraHacks that apply their own mask; it does not replace the squircle app icon. Keep the PNG export aligned with its SVG source.
 
 ## 2. Color System
 
