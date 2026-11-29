@@ -66,13 +66,13 @@ test("automatic routing is explicit, but real venue changes remain capture-locke
   expect(socket.data.venue).toBeNull()
 
   socket.data.requestId = "capture2"
-  expect(await select(socket, "okx")).toContainEqual({
+  expect(await select(socket, "okx")).toEqual([{
     type: "error",
-    requestId: "capture2",
+    requestId: null,
     code: "UNSUPPORTED",
     message: "Cannot switch to this venue during capture",
-  })
-  expect(socket.data.requestId).toBeNull()
+  }])
+  expect(socket.data.requestId).toBe("capture2")
 })
 
 test("unknown venues have a correct idle error even with no active capture", async () => {

@@ -137,6 +137,7 @@ type LensInternals = {
       disconnect: () => void
     }
     readonly recording: boolean
+    frame: (pcm: Uint8Array, source: string) => void
     stop: (cancel: boolean) => Promise<void>
   }
 }
@@ -325,6 +326,44 @@ test("reconnect defers venue restoration through capture and pending microphone 
   expect(inner(instance).voice.busy).toBe(true)
   await inner(instance).speak()
   expect(inner(instance).voice.busy).toBe(false)
+})
+
+test("a model answer stays visible after automatic routing resumes", async () => {
+  const { instance } = runtime()
+  inner(instance).nativeReady = true
+  inner(instance).applyState(baseState)
+  let responseRequestId = ""
+  const connection = {
+    ready: true,
+    onStatus: () => {},
+    selectVenue: (venue: string) => {
+      throw new Error(`Unexpected venue command: ${venue}`)
+    },
+    control: (message: unknown) => {
+      const control = message as { type: string; requestId?: string }
+      if (control.type === "voice.end") responseRequestId = control.requestId!
+    },
+    pcm: () => {},
+    connect: () => {},
+    disconnect: () => {},
+  }
+  inner(instance).voice.connection = connection
+  inner(instance).connection = connection
+
+  await inner(instance).speak()
+  inner(instance).voice.frame(new Uint8Array([1, 0]), "glasses")
+  await inner(instance).speak()
+  expect(responseRequestId).not.toBe("")
+  // Production model/STT callbacks arrive after microphone shutdown completes.
+  inner(instance).response({
+    kind: "text",
+    text: "Validated server response fixture",
+  }, responseRequestId)
+  expect(inner(instance).page).toMatchObject({
+    kind: "message",
+    title: "SeeThrough",
+    text: "Validated server response fixture",
+  })
 })
 
 test("Telegram pairing hands the true URL to phone setup and native results return home", async () => {

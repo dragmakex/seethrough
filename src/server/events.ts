@@ -249,17 +249,19 @@ export function createEvents(
         }
         if (control.type === "venue.select") {
           if (control.venue === (ws.data.venue ?? "auto")) return
-          if (ws.data.requestId) {
-            return yield* new PlatformError({
+          if (
+            ws.data.requestId ||
+            (control.venue !== "auto" && !app.brokers.has(control.venue))
+          ) {
+            send(ws, {
+              type: "error",
+              requestId: null,
               code: "UNSUPPORTED",
-              message: "Cannot switch to this venue during capture",
+              message: ws.data.requestId
+                ? "Cannot switch to this venue during capture"
+                : "Venue is not registered",
             })
-          }
-          if (control.venue !== "auto" && !app.brokers.has(control.venue)) {
-            return yield* new PlatformError({
-              code: "UNSUPPORTED",
-              message: "Venue is not registered",
-            })
+            return
           }
           ws.data.venue = control.venue === "auto" ? null : control.venue
           return
