@@ -1,4 +1,8 @@
-import { AudioInputSource } from "@evenrealities/even_hub_sdk"
+import {
+  AudioInputSource,
+  type EvenHubEvent,
+  OsEventTypeList,
+} from "@evenrealities/even_hub_sdk"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import * as Effect from "effect/Effect"
 import type {
@@ -98,6 +102,7 @@ function runtime(state: PlatformState = baseState) {
 type LensInternals = {
   applyState: (state: PlatformState) => void
   event: (event: ServerEvent) => void
+  input: (event: EvenHubEvent) => Promise<void>
   speak: () => Promise<void>
   back: () => Promise<void>
   response: (response: AssistantResponse, requestId: string) => void
@@ -218,6 +223,39 @@ test("suspend disables capture and resume reloads the authenticated snapshot", a
   expect(inner(instance).state?.seq).toBe(1)
   const latest = statuses.at(-1)
   expect(latest?.state?.seq).toBe(1)
+})
+
+test("a glasses gesture wakes a suspended app without running the gesture or opening audio", async () => {
+  const { instance } = runtime()
+  const microphone: boolean[] = []
+  const connection = {
+    ready: true,
+    onStatus: () => {},
+    selectVenue: () => {},
+    control: () => {},
+    pcm: () => {},
+    connect: () => {},
+    disconnect: () => {},
+  }
+  inner(instance).nativeReady = true
+  inner(instance).voice.bridge = {
+    audioControl: async open => {
+      microphone.push(open)
+      return true
+    },
+  }
+  inner(instance).voice.connection = connection
+  inner(instance).connection = connection
+  await instance.suspend()
+  expect(inner(instance).active).toBe(false)
+
+  await inner(instance).input({
+    sysEvent: { eventType: OsEventTypeList.LONG_PRESS_EVENT },
+  })
+  expect(inner(instance).active).toBe(true)
+  expect(microphone).toEqual([])
+  expect(inner(instance).voice.recording).toBe(false)
+  expect(inner(instance).page).not.toMatchObject({ title: "Unavailable" })
 })
 
 test("phone fallback capture is explicit and labeled, never glasses audio", async () => {

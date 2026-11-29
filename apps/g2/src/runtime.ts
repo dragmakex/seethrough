@@ -607,7 +607,13 @@ export class LensRuntime {
       this.resume()
       return
     }
-    if (!this.active) return
+    if (!this.active) {
+      if (["press", "click", "up", "down"].includes(input.kind)) {
+        // A glasses gesture proves foreground intent; a phone webview may stay hidden.
+        this.resume()
+      }
+      return
+    }
     if (input.kind === "release") {
       await this.voice.stop(false)
       return
