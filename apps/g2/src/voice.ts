@@ -137,16 +137,20 @@ export class NativeVoice {
     this.onPhase(this.phase, capture.requestId)
     let stopped = true
     this.micChain = this.micChain.catch(() => {}).then(async () => {
-      stopped = await this.bridge.audioControl(false)
+      stopped = await this.bridge.audioControl(false, capture.source)
     })
     try {
       await this.micChain
       if (!stopped) {
-        // Simulator 0.9.5 returns false after a successful close; observe audio only after its reply.
-        this.lateFrameEvents = 0
-        await new Promise<void>(resolve => window.setTimeout(resolve, 200))
-        if (this.lateFrameEvents > 0) {
-          throw new Error("Microphone remains active after stop was rejected")
+        // The simulator may acknowledge falsely before draining delayed audio.
+        // Accept only a silent window; continuing audio fails within 1.2 seconds.
+        for (let attempt = 0; attempt < 6; attempt++) {
+          this.lateFrameEvents = 0
+          await new Promise<void>(resolve => window.setTimeout(resolve, 200))
+          if (this.lateFrameEvents === 0) break
+          if (attempt === 5) {
+            throw new Error("Microphone remains active after stop was rejected")
+          }
         }
       }
       if (this.connection.ready) {

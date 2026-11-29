@@ -144,7 +144,7 @@ test("next utterance cannot start before prior microphone-close and voice.end se
   await voice.stop(true)
 })
 
-test("simulator false-close requires silence after the SDK stop reply", async () => {
+test("simulator false-close accepts drained audio but rejects a live microphone", async () => {
   const controls: string[] = []
   const errors: string[] = []
   const transport: VoiceTransport = {
@@ -152,58 +152,88 @@ test("simulator false-close requires silence after the SDK stop reply", async ()
     control: message => controls.push(`${message.type}:${message.requestId}`),
     pcm: () => {},
   }
-  const voice = new NativeVoice(
-    { audioControl: async () => true },
-    transport,
-    () => {},
-    message => errors.push(message),
-  )
-  await voice.start("simulator")
-  voice.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
-  // Exercise the real host's 200 ms silence observation, not only a mocked flag.
-  await voice.stop(false)
-  expect(controls).toEqual(["voice.start:simulator", "voice.end:simulator"])
-  expect(errors).toEqual([])
-
   const closeStarted = Promise.withResolvers<void>()
   const closeResult = Promise.withResolvers<boolean>()
-  const continuing = new NativeVoice(
-    {
-      audioControl: async open => {
-        if (!open) {
-          closeStarted.resolve()
-          return closeResult.promise
-        }
-        return true
-      },
+  const bridge: VoiceBridge = {
+    async audioControl(open, source) {
+      if (!open) {
+        expect(source).toBe(AudioInputSource.Glasses)
+        closeStarted.resolve()
+        return closeResult.promise
+      }
+      return true
     },
-    transport,
-    () => {},
-    message => errors.push(message),
-  )
-  await continuing.start("stuck")
-  continuing.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
+  }
   const originalTimeout = window.setTimeout
-  const observingSilence = Promise.withResolvers<() => void>()
+  const pending: Array<{ handler: () => void; delay?: number }> = []
+  const nextWindow = async () => {
+    for (let i = 0; i < 100; i++) {
+      const index = pending.findIndex(item => item.delay === 200)
+      if (index >= 0) {
+        return pending.splice(index, 1)[0]!.handler
+      }
+      await Promise.resolve()
+    }
+    throw new Error("Microphone never entered its silence window")
+  }
   Object.defineProperty(window, "setTimeout", {
     configurable: true,
-    value(handler: () => void, delay?: number, ...args: unknown[]) {
-      if (delay === 200) {
-        observingSilence.resolve(() => handler(...args))
-        return 0
-      }
-      return Reflect.apply(originalTimeout, window, [handler, delay, ...args])
+    value(handler: () => void, delay?: number) {
+      pending.push({ handler, delay })
+      return 0
     },
   })
   try {
-    const stopping = continuing.stop(false)
+    const voice = new NativeVoice(
+      bridge,
+      transport,
+      () => {},
+      message => errors.push(message),
+    )
+    await voice.start("simulator")
+    voice.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
+    const stopping = voice.stop(false)
     await closeStarted.promise
     closeResult.resolve(false)
-    const finishSilence = await observingSilence.promise
-    continuing.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
-    finishSilence()
+    let finishWindow = await nextWindow()
+    voice.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
+    finishWindow()
+    finishWindow = await nextWindow()
+    finishWindow()
     await stopping
-    expect(errors).toEqual(["Microphone remains active after stop was rejected"])
+    expect(controls).toEqual(["voice.start:simulator", "voice.end:simulator"])
+    expect(errors).toEqual([])
+
+    const nextCloseStarted = Promise.withResolvers<void>()
+    const nextCloseResult = Promise.withResolvers<boolean>()
+    const continuing = new NativeVoice(
+      {
+        async audioControl(open) {
+          if (!open) {
+            nextCloseStarted.resolve()
+            return nextCloseResult.promise
+          }
+          return true
+        },
+      },
+      transport,
+      () => {},
+      message => errors.push(message),
+    )
+    await continuing.start("stuck")
+    continuing.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
+    const failed = continuing.stop(false)
+    await nextCloseStarted.promise
+    nextCloseResult.resolve(false)
+    for (let attempt = 0; attempt < 6; attempt++) {
+      finishWindow = await nextWindow()
+      continuing.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
+      finishWindow()
+    }
+    await failed
+    expect(errors).toEqual([
+      "Microphone remains active after stop was rejected",
+    ])
     expect(controls).toContain("voice.cancel:stuck")
     expect(controls).not.toContain("voice.end:stuck")
   } finally {
