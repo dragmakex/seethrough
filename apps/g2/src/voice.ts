@@ -20,6 +20,7 @@ export class NativeVoice {
   private timeout: number | undefined
   private micChain: Promise<void> = Promise.resolve()
   private stopping: Promise<void> | null = null
+  private lateFrameEvents = 0
   private phase: VoicePhase = "idle"
   private enabled = true
   constructor(
@@ -89,6 +90,10 @@ export class NativeVoice {
   }
 
   frame(pcm: Uint8Array, source: string): void {
+    if (this.stopping) {
+      this.lateFrameEvents++
+      return
+    }
     const capture = this.capture
     if (!capture || this.phase !== "listening" || source !== capture.source) {
       return
@@ -136,7 +141,14 @@ export class NativeVoice {
     })
     try {
       await this.micChain
-      if (!stopped) throw new Error("Microphone stop was rejected")
+      if (!stopped) {
+        // Simulator 0.9.5 returns false after a successful close; observe audio only after its reply.
+        this.lateFrameEvents = 0
+        await new Promise<void>(resolve => window.setTimeout(resolve, 200))
+        if (this.lateFrameEvents > 0) {
+          throw new Error("Microphone remains active after stop was rejected")
+        }
+      }
       if (this.connection.ready) {
         this.connection.control({
           type: discard ? "voice.cancel" : "voice.end",

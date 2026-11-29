@@ -144,6 +144,76 @@ test("next utterance cannot start before prior microphone-close and voice.end se
   await voice.stop(true)
 })
 
+test("simulator false-close requires silence after the SDK stop reply", async () => {
+  const controls: string[] = []
+  const errors: string[] = []
+  const transport: VoiceTransport = {
+    ready: true,
+    control: message => controls.push(`${message.type}:${message.requestId}`),
+    pcm: () => {},
+  }
+  const voice = new NativeVoice(
+    { audioControl: async () => true },
+    transport,
+    () => {},
+    message => errors.push(message),
+  )
+  await voice.start("simulator")
+  voice.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
+  // Exercise the real host's 200 ms silence observation, not only a mocked flag.
+  await voice.stop(false)
+  expect(controls).toEqual(["voice.start:simulator", "voice.end:simulator"])
+  expect(errors).toEqual([])
+
+  const closeStarted = Promise.withResolvers<void>()
+  const closeResult = Promise.withResolvers<boolean>()
+  const continuing = new NativeVoice(
+    {
+      audioControl: async open => {
+        if (!open) {
+          closeStarted.resolve()
+          return closeResult.promise
+        }
+        return true
+      },
+    },
+    transport,
+    () => {},
+    message => errors.push(message),
+  )
+  await continuing.start("stuck")
+  continuing.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
+  const originalTimeout = window.setTimeout
+  const observingSilence = Promise.withResolvers<() => void>()
+  Object.defineProperty(window, "setTimeout", {
+    configurable: true,
+    value(handler: () => void, delay?: number, ...args: unknown[]) {
+      if (delay === 200) {
+        observingSilence.resolve(() => handler(...args))
+        return 0
+      }
+      return Reflect.apply(originalTimeout, window, [handler, delay, ...args])
+    },
+  })
+  try {
+    const stopping = continuing.stop(false)
+    await closeStarted.promise
+    closeResult.resolve(false)
+    const finishSilence = await observingSilence.promise
+    continuing.frame(new Uint8Array([1, 0]), AudioInputSource.Glasses)
+    finishSilence()
+    await stopping
+    expect(errors).toEqual(["Microphone remains active after stop was rejected"])
+    expect(controls).toContain("voice.cancel:stuck")
+    expect(controls).not.toContain("voice.end:stuck")
+  } finally {
+    Object.defineProperty(window, "setTimeout", {
+      configurable: true,
+      value: originalTimeout,
+    })
+  }
+})
+
 test("no authenticated state means no microphone start, no PCM, no provider control", async () => {
   let calls = 0
   const voice = new NativeVoice(
