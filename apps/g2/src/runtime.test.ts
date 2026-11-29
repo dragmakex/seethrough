@@ -7,6 +7,7 @@ import type {
   Review,
 } from "../../../packages/contracts/src/platform"
 import { type CompanionStatus, LensRuntime } from "./runtime"
+import type { ServerEvent } from "./api"
 import type { Page } from "./views"
 
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
@@ -96,6 +97,7 @@ function runtime(state: PlatformState = baseState) {
 }
 type LensInternals = {
   applyState: (state: PlatformState) => void
+  event: (event: ServerEvent) => void
   speak: () => Promise<void>
   back: () => Promise<void>
   response: (response: AssistantResponse, requestId: string) => void
@@ -364,6 +366,27 @@ test("a model answer stays visible after automatic routing resumes", async () =>
     title: "SeeThrough",
     text: "Validated server response fixture",
   })
+})
+
+test("an empty STT result closes the request and presents a recoverable prompt", () => {
+  const { instance, statuses } = runtime()
+  inner(instance).activeRequest = "silent-speech"
+  inner(instance).event({
+    type: "transcript",
+    requestId: "silent-speech",
+    text: "",
+  })
+  inner(instance).event({
+    type: "voice.status",
+    requestId: "silent-speech",
+    status: "idle",
+  })
+  expect(inner(instance).activeRequest).toBeNull()
+  expect(inner(instance).page).toMatchObject({
+    kind: "message",
+    title: "No speech detected",
+  })
+  expect(statuses.at(-1)?.voice).toBe("idle")
 })
 
 test("Telegram pairing hands the true URL to phone setup and native results return home", async () => {

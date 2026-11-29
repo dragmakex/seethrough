@@ -380,6 +380,19 @@ export class LensRuntime {
       this.fail(`${event.code}: ${event.message}`)
     } else {
       this.message = event.status
+      if (event.status === "idle") {
+        this.activeRequest = null
+        this.voicePhase = "idle"
+        if (!this.transcript.trim()) {
+          this.page = {
+            kind: "message",
+            title: "No speech detected",
+            text: "Try a short, deliberate spoken request.",
+            part: 0,
+          }
+        }
+        this.restoreVenue()
+      }
       this.render()
     }
   }
