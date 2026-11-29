@@ -34,6 +34,9 @@ export class NativeVoice {
   get recording(): boolean {
     return this.capture !== null
   }
+  get busy(): boolean {
+    return this.capture !== null || this.stopping !== null
+  }
   setEnabled(enabled: boolean): void {
     this.enabled = enabled
   }
@@ -114,7 +117,10 @@ export class NativeVoice {
       await this.stopping
       return
     }
-    const finishing = this.finishStop(capture, cancel)
+    // Register closing before finishStop publishes idle/thinking.
+    const finishing = this.micChain.catch(() => {}).then(() =>
+      this.finishStop(capture, cancel)
+    )
     this.stopping = finishing
     await finishing
     if (this.stopping === finishing) this.stopping = null

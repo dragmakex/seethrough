@@ -96,7 +96,7 @@ export class LensRuntime {
             this.activeRequest = null
           }
         } else {
-          if (this.venue) this.connection.selectVenue(this.venue)
+          this.restoreVenue()
           void this.snapshot()
         }
         this.render()
@@ -131,6 +131,7 @@ export class LensRuntime {
           }
         }
         if (requestId && phase !== "idle") this.activeRequest = requestId
+        if (phase === "idle") this.restoreVenue()
         this.render()
       },
       message => this.fail(message),
@@ -395,6 +396,7 @@ export class LensRuntime {
     ) return
     this.activeRequest = null
     this.voicePhase = "idle"
+    this.restoreVenue()
     switch (response.kind) {
       case "telegram_pairing":
         this.newsPairing = { url: response.url, expiresAt: response.expiresAt }
@@ -470,15 +472,23 @@ export class LensRuntime {
     this.response(result, requestId)
   }
 
+  private restoreVenue(): void {
+    if (
+      this.voice.busy || this.voicePhase !== "idle" || this.activeRequest ||
+      !this.connection.ready
+    ) return
+    this.connection.selectVenue(this.venue)
+  }
+
   selectVenue(venue: string): void {
-    if (this.review || this.voicePhase !== "idle") {
+    if (this.review || this.voicePhase !== "idle" || this.voice.busy) {
       throw new Error("Venue is locked during review or speech")
     }
     if (!this.state?.venues.some(item => item.venue === venue)) {
       throw new Error("Unknown venue")
     }
     this.venue = venue
-    if (this.connection.ready) this.connection.selectVenue(venue)
+    this.restoreVenue()
     this.page = { kind: "session", offset: 0 }
     this.stack = []
     this.render()

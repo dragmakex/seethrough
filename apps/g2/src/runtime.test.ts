@@ -117,6 +117,7 @@ type LensInternals = {
   activeRequest: string | null
   connection: {
     ready: boolean
+    onStatus: (connected: boolean) => void
     selectVenue: (venue: string) => void
     control: (action: unknown) => void
     pcm: (chunk: unknown) => void
@@ -198,6 +199,7 @@ test("suspend disables capture and resume reloads the authenticated snapshot", a
   // Detach the real socket transport; only lifecycle and snapshot behavior run here.
   inner(instance).connection = {
     ready: false,
+    onStatus: () => {},
     selectVenue: () => {},
     control: () => {},
     pcm: () => {},
@@ -273,6 +275,56 @@ test("speech starts without selecting a venue or choosing the first venue", asyn
   expect(controls).toContainEqual(
     expect.objectContaining({ type: "voice.start" }),
   )
+})
+
+test("reconnect defers venue restoration through capture and pending microphone close", async () => {
+  const { instance } = runtime()
+  inner(instance).nativeReady = true
+  inner(instance).applyState(baseState)
+  const selections: string[] = []
+  const { promise: closed, resolve: finishClose } = Promise
+    .withResolvers<void>()
+  const connection = {
+    ready: true,
+    onStatus: inner(instance).connection.onStatus,
+    selectVenue: (venue: string) => selections.push(venue),
+    control: () => {},
+    pcm: () => {},
+    connect: () => {},
+    disconnect: () => {},
+  }
+  inner(instance).voice.bridge = {
+    audioControl: async on => {
+      if (!on) await closed
+      return true
+    },
+  }
+  inner(instance).voice.connection = connection
+  inner(instance).connection = connection
+
+  await inner(instance).speak()
+  expect(inner(instance).voice.recording).toBe(true)
+  connection.onStatus(true)
+  expect(selections).toEqual([])
+
+  const stopping = inner(instance).speak()
+  await Promise.resolve()
+  expect(inner(instance).voice.busy).toBe(true)
+  connection.onStatus(true)
+  expect(selections).toEqual([])
+  finishClose()
+  await stopping
+  expect(inner(instance).voice.busy).toBe(false)
+  connection.onStatus(true)
+  expect(selections).toEqual(["auto"])
+
+  instance.selectVenue("okx")
+  expect(selections).toEqual(["auto", "okx"])
+  await inner(instance).speak()
+  expect(inner(instance).voice.recording).toBe(true)
+  expect(inner(instance).voice.busy).toBe(true)
+  await inner(instance).speak()
+  expect(inner(instance).voice.busy).toBe(false)
 })
 
 test("Telegram pairing hands the true URL to phone setup and native results return home", async () => {
