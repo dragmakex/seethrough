@@ -473,6 +473,7 @@ export class LensRuntime {
   }
 
   private restoreVenue(): void {
+    if (this.venue === "auto") return
     if (
       this.voice.busy || this.voicePhase !== "idle" || this.activeRequest ||
       !this.connection.ready

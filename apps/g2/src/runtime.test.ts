@@ -316,10 +316,10 @@ test("reconnect defers venue restoration through capture and pending microphone 
   await stopping
   expect(inner(instance).voice.busy).toBe(false)
   connection.onStatus(true)
-  expect(selections).toEqual(["auto"])
+  expect(selections).toEqual([])
 
   instance.selectVenue("okx")
-  expect(selections).toEqual(["auto", "okx"])
+  expect(selections).toEqual(["okx"])
   await inner(instance).speak()
   expect(inner(instance).voice.recording).toBe(true)
   expect(inner(instance).voice.busy).toBe(true)

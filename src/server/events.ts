@@ -248,13 +248,20 @@ export function createEvents(
           return
         }
         if (control.type === "venue.select") {
-          if (ws.data.requestId || !app.brokers.has(control.venue)) {
+          if (control.venue === (ws.data.venue ?? "auto")) return
+          if (ws.data.requestId) {
             return yield* new PlatformError({
               code: "UNSUPPORTED",
               message: "Cannot switch to this venue during capture",
             })
           }
-          ws.data.venue = control.venue
+          if (control.venue !== "auto" && !app.brokers.has(control.venue)) {
+            return yield* new PlatformError({
+              code: "UNSUPPORTED",
+              message: "Venue is not registered",
+            })
+          }
+          ws.data.venue = control.venue === "auto" ? null : control.venue
           return
         }
         if (control.type === "voice.cancel") {

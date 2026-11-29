@@ -1,0 +1,86 @@
+import { expect, test } from "bun:test"
+import type { ServerWebSocket } from "bun"
+import * as Effect from "effect/Effect"
+import { createEvents, type EventsAdapter, type SocketData } from "./events"
+
+interface VenueEvent {
+  readonly type: string
+  readonly requestId: string | null
+  readonly code?: string
+  readonly message?: string
+}
+interface VenueSocketFixture {
+  readonly data: SocketData
+  readonly events: EventsAdapter
+  readonly sent: VenueEvent[]
+  readonly ws: ServerWebSocket<SocketData>
+}
+
+const fixture = (): VenueSocketFixture => {
+  const events = createEvents({
+    brokers: new Map([["okx", {}]]),
+    auth: { authorize: () => Effect.void },
+    endCapture: () => {},
+  } as never, {} as never)
+  const sent: VenueEvent[] = []
+  const data = events.data()
+  data.sessionId = "account"
+  return {
+    data,
+    events,
+    sent,
+    ws: {
+      data,
+      send: (value: string) => sent.push(JSON.parse(value) as VenueEvent),
+      getBufferedAmount: () => 0,
+      close: () => {},
+    } as never,
+  }
+}
+
+const select = async (socket: VenueSocketFixture, venue: string) => {
+  socket.sent.length = 0
+  socket.events.websocket.message!(socket.ws, JSON.stringify({
+    type: "venue.select",
+    venue,
+  }))
+  // Yield to the adapter's synchronous Effect completion; no wall-clock guess.
+  for (let i = 0; socket.data.processing && i < 100; i++) await Promise.resolve()
+  expect(socket.data.processing).toBe(false)
+  return socket.sent
+}
+
+test("default automatic routing does not discard an active capture", async () => {
+  const socket = fixture()
+  socket.data.requestId = "capture1"
+  expect(await select(socket, "auto")).toEqual([])
+  expect(socket.data.requestId).toBe("capture1")
+  expect(socket.data.venue).toBeNull()
+})
+
+test("automatic routing is explicit, but real venue changes remain capture-locked", async () => {
+  const socket = fixture()
+  socket.data.sessionId = "account"
+  socket.data.venue = "okx"
+  expect(await select(socket, "auto")).toEqual([])
+  expect(socket.data.venue).toBeNull()
+
+  socket.data.requestId = "capture2"
+  expect(await select(socket, "okx")).toContainEqual({
+    type: "error",
+    requestId: "capture2",
+    code: "UNSUPPORTED",
+    message: "Cannot switch to this venue during capture",
+  })
+  expect(socket.data.requestId).toBeNull()
+})
+
+test("unknown venues have a correct idle error even with no active capture", async () => {
+  const socket = fixture()
+  expect(await select(socket, "unknown")).toContainEqual({
+    type: "error",
+    requestId: null,
+    code: "UNSUPPORTED",
+    message: "Venue is not registered",
+  })
+})
