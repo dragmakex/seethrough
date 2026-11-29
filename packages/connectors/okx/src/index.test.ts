@@ -499,7 +499,7 @@ test("order operations project structural state and full instrument refs without
           ...f
             .order
             .instrument,
-          venue: "ibkr",
+          venue: "foreign",
         },
       })),
   )

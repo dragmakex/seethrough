@@ -2,11 +2,11 @@
 
 ## 0. Technical scope
 
-**SeeThrough** is an Even G2 research-and-trading app with one authenticated backend API and two interchangeable broker adapters: **Interactive Brokers paper** and **OKX demo**. Both need actual account reads, order submission, order status and cancellation. Voice becomes text through server-side STT, then a **single configurable Swiss AI LB model** selects a typed research component or proposes a typed action. Deterministic code normalizes/validates data; an explicit glasses tap authorizes broker writes. A separately subscribed Telegram bot delivers LLM-personalized, cited asset news, never trading actions.
+**SeeThrough** is an Even G2 research-and-trading app with one authenticated backend API and an **OKX demo** broker adapter supporting actual account reads, order submission, order status and cancellation. Voice becomes text through server-side STT, then a **single configurable Swiss AI LB model** selects a typed research component or proposes a typed action. Deterministic code normalizes/validates data; an explicit glasses tap authorizes broker writes. A separately subscribed Telegram bot delivers LLM-personalized, cited asset news, never trading actions.
 
 **Stack decision: TypeScript + Bun + Effect 4, using the adopted Effect/TanStack template.** Root `src/` supplies the one-page TanStack/React/Tailwind informational website and Effect backend services/layers. `apps/g2` is the operational SDK-native lens/voice frontend. Effect Schema is the single runtime/type boundary; decimal.js handles money. Bun runs application code, tools and workspaces. Promise APIs are confined to vendor/network/process adapters and runtime edges. Template engineering references and their tests are retained.
 
-**Current UI scope:** the public website explains capabilities, onboarding and voice operation; no login/dashboard, operational voice capture or broker writes. The native glasses home has exactly Speak and Speak (phone mic); voice routes to grounded result views with Back or immutable default-NO tap-confirmed order reviews. The Even App webview is setup/status only: personal users enter their own OKX global-demo API credentials over HTTPS once; no credentials persist in browser storage. Encrypted server-side per-user account runtimes isolate brokers, approvals, receipts, news and sessions. IBKR remains an operator-only PAPER demonstration. Voice manages informational Telegram linking and separately explicit subscription/research-personalization consent; the first bot link still needs a phone handoff and Start. No spoken confirmation authorizes trading, and no raw voice or hidden analytics drive personalization. This scope supersedes older companion/menu/selected-venue examples. Canonical operator and user guide: [`public/BACKEND_SETUP.md`](public/BACKEND_SETUP.md).
+**Current UI scope:** the public website explains capabilities, onboarding and voice operation; no login/dashboard, operational voice capture or broker writes. The native glasses home has exactly Speak and Speak (phone mic); voice routes to grounded result views with Back or immutable default-NO tap-confirmed order reviews. The Even App webview is setup/status only: personal users enter their own OKX global-demo API credentials over HTTPS once; no credentials persist in browser storage. Encrypted server-side per-user account runtimes isolate brokers, approvals, receipts, news and sessions. Voice manages informational Telegram linking and separately explicit subscription/research-personalization consent; the first bot link still needs a phone handoff and Start. No spoken confirmation authorizes trading, and no raw voice or hidden analytics drive personalization. This scope supersedes older companion/menu/selected-venue examples. Canonical operator and user guide: [`public/BACKEND_SETUP.md`](public/BACKEND_SETUP.md).
 
 Non-technical context: [EVENT_GUIDELINES.md](EVENT_GUIDELINES.md). Agent tasks and parallel-work instructions: [AGENTS.md](AGENTS.md).
 
@@ -39,21 +39,19 @@ Preserve the adopted template's architecture, component registry, typed props an
 
 ## 2. Non-negotiable scope and prerequisites
 
-Required: account/balance/PnL reads; instrument discovery and quotes; holdings/open orders; buy/sell and cancel; price alerts while active; real server STT; configurable Swiss AI LB; the same lens/phone app for both venues. Include single-leg stock/ETF options on IBKR and crypto options on OKX, with instrument/account capability discovery rather than guessed availability. Supported order types are declared per instrument. Include LLM-selected factual summaries, trending/ranked instruments, genuine historical charts and option discovery; selection is research, never order authorization.
+Required: account/balance/PnL reads; instrument discovery and quotes; holdings/open orders; buy/sell and cancel; price alerts while active; real server STT; configurable Swiss AI LB; the native lens/voice app for OKX demo. Include crypto spot and single-leg options on OKX, with instrument/account capability discovery rather than guessed availability. Supported order types are declared per instrument. Include LLM-selected factual summaries, trending/ranked instruments, genuine historical charts and option discovery; selection is research, never order authorization.
 
-Telegram supplies a separate opt-in personalized asset-news subscription on the phone. A one-minute VPS cron triggers the same configured LLM to search, select and summarize news using verified holdings/watchlist and consented interests; validated cited news enters one persistent inbox shared by Telegram, React and active G2. The model maintains bounded relevance preferences within that subscription, not broker permissions. Trading remains exclusively in our frontend. No Telegram trading commands, arbitrary chat reader or voice-reply client.
+Telegram supplies a separate opt-in personalized asset-news subscription on the phone. A one-minute VPS cron triggers the same configured LLM to search, select and summarize news using verified holdings/watchlist and consented interests; validated cited news enters one persistent inbox shared by Telegram and active G2. The model maintains bounded relevance preferences within that subscription, not broker permissions. Trading remains exclusively in our frontend. No Telegram trading commands, arbitrary chat reader or voice-reply client.
 
-Not included: withdrawals, custody, wallet transfers, autonomous or scheduled orders, margin/leverage changes, short-option opening, multi-leg option spreads, or a generalized exchange SDK. Additional venues implement §6; do not add speculative connectors now. IBKR brackets are not silently emulated on OKX: unsupported operations are explicit.
+Not included: withdrawals, custody, wallet transfers, autonomous or scheduled orders, margin/leverage changes, short-option opening, multi-leg option spreads, or a generalized exchange SDK. Additional venues implement §6; do not add speculative connectors now. Unsupported operations are explicit.
 
 Preflight before spending time on UX:
 
-1. **IBKR access:** official TWS API requirements list an opened, funded IBKR Pro account. Paper accounts inherit permissions/subscriptions. A free trial is not assumed API-equivalent. Verify actual paper login, API permissions, stock and option access. [Requirements](https://interactivebrokers.com/docs/tws-api/doc/notes-limitations/requirements.md), [paper limitations](https://www.ibkrguides.com/clientportal/aboutpapertradingaccounts.htm).
-2. **OKX access:** create read/trade keys inside **Demo Trading**, not production. Verify the account region, account mode and actual demo option instruments. Public OPTION listings alone do not establish permission to trade them. [API](https://www.okx.com/docs-v5/en/).
-3. **Swiss AI LB:** the real endpoint/key/model are user-supplied. Confirm that this endpoint supports OpenAI-compatible chat completions and tool calls using a harmless read-only probe. No fabricated hostname, hardcoded GLM default, model picker or automatic provider/model substitution.
-4. **STT:** install/download the configured transcription model before demonstrating. The official `asr` template contains a deliberately unimplemented provider; it is not working STT out of the box.
-5. **Market session:** verify current per-contract trading hours, holiday/early-close schedules and paper-account behavior before execution checks. Broker-accepted pending/held/canceled state is not a fill. Capture actual fill evidence only when available; never synthesize it. [NYSE calendar](https://www.nyse.com/trade/hours-calendars).
+1. **OKX access:** create read/trade keys inside **Demo Trading**, not production. Verify the account region, account mode and actual demo option instruments. Public OPTION listings alone do not establish permission to trade them. [API](https://www.okx.com/docs-v5/en/).
+2. **Swiss AI LB:** the real endpoint/key/model are user-supplied. Confirm that this endpoint supports OpenAI-compatible chat completions and tool calls using a harmless read-only probe. No fabricated hostname, hardcoded GLM default, model picker or automatic provider/model substitution.
+3. **STT:** install/download the configured transcription model before demonstrating. The official `asr` template contains a deliberately unimplemented provider; it is not working STT out of the box.
 
-If credentials, entitlements or a demo instrument are unavailable, finish reachable offline work and identify the precise missing prerequisite. **Both adapters remain required to read and write. No read-only downgrade, local-ledger substitute or claimed live verification without evidence.** Scope changes require user approval.
+If credentials, entitlements or a demo instrument are unavailable, finish reachable offline work and identify the precise missing prerequisite. **OKX demo remains required to read and write. No read-only downgrade, local-ledger substitute or claimed live verification without evidence.** Scope changes require user approval.
 
 ## 3. Runtime and frontend
 
@@ -61,7 +59,7 @@ If credentials, entitlements or a demo instrument are unavailable, finish reacha
 
 - **G2:** two 576×288 monochrome-green displays (16 levels), touchpads and raw microphone input; no camera, no speaker, no application JavaScript. The lenses render SDK containers, not HTML/CSS.
 - **Phone:** the Even Realities App hosts our TypeScript plugin in a WebView and bridges SDK messages over BLE. This is where UI state, SDK calls, input routing, PCM collection and backend networking run.
-- **Ubuntu VPS/server:** Bun/Nitro app, Effect services, model/STT clients, durable approvals/audit and broker adapters. IB Gateway remains a separate Java process; Whisper/Speaches remains a private service. No Nix, serverless or alternative hosted-platform deployment path.
+- **Ubuntu VPS/server:** Bun/Nitro app, Effect services, model/STT clients, durable approvals/audit and the OKX demo adapter. Whisper/Speaches remains a private service. No Nix, serverless or alternative hosted-platform deployment path.
 - **Simulator:** replaces the device/host bridge for testing on a computer; runs the same frontend source. It is not a hardware emulator and does not prove BLE performance or hardware mic quality.
 
 [Architecture](https://hub.evenrealities.com/docs/get-started/architecture), [display](https://hub.evenrealities.com/docs/build/display), [simulator](https://hub.evenrealities.com/docs/test/simulator).
@@ -75,7 +73,6 @@ flowchart LR
   API <-->|Tools: read or propose only| LLM[Swiss AI LB: configured model]
   API --> DB[(SQLite approvals, operations, audit)]
   API --> O[OKX adapter: demo-header requests]
-  API --> I[IBKR adapter: TypeScript TWS client]
   API -->|Opt-in cited news| TG[Telegram bot → phone notifications]
   CRON[VPS cron: every minute] -->|Private authenticated tick| NEWS[Effect news discovery service]
   NEWS <-->|LLM search tool + grounded summary| LLM
@@ -83,7 +80,6 @@ flowchart LR
   NEWS --> DB
   DB -->|Shared news inbox + delivery outbox| API
   O --> OKX[OKX demo account]
-  I --> GW[Trusted local IB Gateway: paper account]
 ```
 
 ### UI construction
@@ -131,7 +127,7 @@ The user asks naturally; the model selects **summary**, **ranking**, **chart** o
 
 **Read-only market-data boundary:** retain the broker order contract in §6. Alongside it, register a venue-qualified Effect `MarketDataService` for bounded discovery/ranking and historical bars, normalized through canonical schemas. It has no submit/cancel authority. Report per-account history/scanner/option-data capabilities; all genuinely supported stock, spot and single-leg option research is reachable, not hardcoded to a demo symbol. Missing permissions/data are explicit, not a fake series or substituted instrument. News search can explain developments but never supplies historical prices or broker permissions.
 
-IBKR uses genuine `reqScannerParameters`/bounded `reqScannerSubscription` results with qualified contracts and `reqHistoricalData`; respect entitlement, historical duration/bar-size/pacing restrictions and cancel owned subscriptions. Scanner coverage is disclosed; unavailable option activity/Greeks remain unavailable. OKX uses supported SPOT/OPTION instruments/tickers and `/api/v5/market/candles` or `/api/v5/market/history-candles` where the exact instrument is supported, with bounded pagination and correct volume units. Preserve actual timestamp order and supported periods. Do not assume every demo instrument has candles or option activity data. Validate actual read capabilities before promising “hottest” or chart coverage.
+OKX uses supported SPOT/OPTION instruments/tickers and `/api/v5/market/candles` or `/api/v5/market/history-candles` where the exact instrument is supported, with bounded pagination and correct volume units. Preserve actual timestamp order and supported periods. Do not assume every demo instrument has candles or option activity data. Validate actual read capabilities before promising “hottest” or chart coverage.
 
 On-demand research may call the same bounded read-only `search_news` adapter for requested assets without subscribing to Telegram. Normalize actual results into canonical sources for SUMMARY; show retrieval/publication times or unknown, and apply the same source/ID/injection checks as scheduled news. Such a request neither enables delivery nor updates the personalization profile. It shares the assistant turn's tool/deadline budget, not the cron job's execution or consent. Existing inbox stories can be reused only with their real age; they are not silently current news.
 
@@ -415,7 +411,7 @@ export interface BrokerAdapter {
 Additional contract rules:
 
 - Each package exports `createAdapter(config, dependencies): BrokerAdapter`; its concrete config/transport types stay inside that adapter package. Inject fetch/socket/time dependencies for offline tests; do not import another connector or the API into an adapter.
-- Venue-native IDs stay intact: IBKR qualified `conId`, OKX `instId`. Symbol alone never identifies an option. Resolve against current broker metadata and reject ambiguous matches instead of selecting the first.
+- Venue-native IDs stay intact: OKX `instId`. Symbol alone never identifies an option. Resolve against current broker metadata and reject ambiguous matches instead of selecting the first.
 - Decimal strings preserve fractional crypto sizes and exact currency/tick values. Reject non-finite, negative, zero, out-of-step and unsupported precision. If the client library accepts only JS numbers, convert at that boundary with a checked decimal round-trip; reject values it cannot represent. No silent rounding of an already-confirmed ticket.
 - Option quantities are contracts, not underlying coins/shares. Store actual multipliers and price/settlement currencies from metadata; never assume 100 or USD. Adapter `preview` owns venue-specific premium/exposure math. A generic `price * qty` is insufficient.
 - `preview` may report a priced maximum outlay; market-order cost remains an estimate, not a guaranteed fill. UI must label it accordingly. Missing valuation prevents new risk, not reads/cancels.
@@ -438,14 +434,14 @@ Confirmation algorithm:
 3. On the authorized confirm request validate session, token, hash and expiry, then re-check account/position/capability and relevant quote freshness. Verify token before consuming it: invalid guesses must not burn someone else's proposal.
 4. In one SQLite transaction atomically consume the token and create the operation with its stable client ID plus reservation. A unique idempotency key is scoped to the session and ticket hash; same key/different payload is rejected. Parallel duplicate confirms return the same existing operation.
 5. Only after commit call adapter `submit` or `cancel`. Serialize mutation dispatch per account. Persist IDs and every observed status/fill update. Broker response/transport loss means UNKNOWN; no blind POST retries, client-generated new IDs or automatic resubmissions after restart.
-6. On startup invalidate unused reviews and reconcile all nonterminal operations before enabling new writes for that account. OKX: query `clOrdId`/`ordId`; IBKR: client/order IDs, `orderRef`, `permId`, open/completed orders and executions. If history is insufficient, keep UNKNOWN and require operator reconciliation. Release reservations only on confirmed terminal facts.
+6. On startup invalidate unused reviews and reconcile all nonterminal operations before enabling new writes for that account. OKX: query `clOrdId`/`ordId`. If history is insufficient, keep UNKNOWN and require operator reconciliation. Release reservations only on confirmed terminal facts.
 7. A receipt contains the ticket, account environment, broker identifiers, cumulative filled/remaining quantity and actual average price or null. Attach independently timestamped before/after holdings/account snapshots when available; delayed account refresh must not turn a genuine fill into failure, nor an estimate into proof.
 
 Guarantee: atomic approval consumption and **no blind repeat submission**, not magical exactly-once delivery across SQLite and an external broker. Cancellation can race with a fill; preserve filled quantity even when the remainder is canceled. Deduplicate fill events by broker execution ID and handle corrections. Transport reconnects re-read state rather than replay writes.
 
 Policy defaults: max USD-equivalent new cash outlay/premium **$2,000**, at most **20 new-order approvals per UTC day per venue**, at most **one new option contract per ticket**, long-only. Use actual option premium currencies/multipliers and a verified conversion quote; USDT is not silently treated as USD. Null PnL remains unavailable, not zero. Display per-venue currencies separately; no misleading combined equity unless converted with explicit provenance.
 
-Data policy: live quotes older than 15 seconds are STALE for new orders. IBKR `delayed`/`frozen` is not equivalent to a fresh live quote: label the actual mode, not the polling time. Delayed/frozen data permits only user-priced paper limit orders with an explicit warning in review; no market order derived from it. Closed-market orders, if the broker accepts them, say HELD/WORKING and use explicit limits; never present them as immediate fills. Canceling a working order does not need a fresh market quote.
+Data policy: live quotes older than 15 seconds are STALE for new orders. Delayed/frozen data is not equivalent to a fresh live quote: label the actual mode, not the polling time. Delayed/frozen data permits only user-priced limit orders with an explicit warning in review; no market order derived from it. Closed-market orders, if the broker accepts them, say HELD/WORKING and use explicit limits; never present them as immediate fills. Canceling a working order does not need a fresh market quote.
 
 Broker credentials/signatures never enter clients, models, URLs or logs. Model/transcript/article text is untrusted. Lens alerts/news appear only while active; opted-in Telegram news can deliver while inactive, subject to phone settings. Neither monitor nor news scheduler can submit orders. Audit records normalized facts, never raw audio or secrets.
 
@@ -474,45 +470,7 @@ SPOT quantities are base-asset units; when implementing a market buy, explicitly
 
 Credentialed acceptance: read account/holdings and discovered options; approve/place a small spot order, read its true state, approve/cancel a separate resting limit order; repeat submit/status/cancel for a valid long option limit. Record sanitized request/client IDs and broker responses. Missing demo options or permission blocks that acceptance item—it is not silently satisfied by a SWAP or local simulation.
 
-## 9. IBKR connector: paper reads and writes
-
-Package: `packages/connectors/ibkr`, export `@heads-up/connector-ibkr`. Application implementation uses the maintained [@stoqey/ib](https://github.com/stoqey/ib) TypeScript TWS client; **not** a hand-written wire protocol. Its current README describes a Java 10.32.01 baseline and protocol negotiation, not blanket certification of every newer Gateway feature. Pin a compatible pair after a real paper smoke check.
-
-Run this package on **Bun**, using Bun's `node:net`/EventEmitter compatibility for the client library. The compatibility documentation supports this choice, but does **not** certify `@stoqey/ib` end to end. The first paper smoke must exercise connection/handshake, incoming events, order/status/cancel, socket loss and reconnect under the pinned Bun version. Record that result; import success alone is insufficient. No silent Node.js/Python sidecar fallback—report a runtime incompatibility if one appears, fix it within the adapter/dependency boundary or obtain approval for a changed plan.
-
-### Gateway setup
-
-Start with native IB Gateway on the development machine if that avoids container setup. Configure socket access, **disable Read-Only API**, select paper, and record the exact paper account after checking the Gateway's PAPER interface. Use a fixed nonzero client ID (default 17) and require the configured account in `managedAccounts`; never default to the first managed account. A port number or `DU` prefix alone is not proof of paper mode; startup readiness depends on trusted gateway configuration and that verified account binding. No live-mode option exists in this product.
-
-Provide deployment config in `infra/ibkr/` based on [gnzsnz/ib-gateway-docker](https://github.com/gnzsnz/ib-gateway-docker). Actual IBC image variables include `TWS_USERID`, `TWS_PASSWORD` or a password-file secret, `TRADING_MODE=paper`, `READ_ONLY_API=no`; they are **not** `IBKR_ACCOUNT`/`IBKR_PASSWORD` login variables. Pin an ARM64-supported image digest. Published IBC compose maps host **127.0.0.1:4002 to container 4004** through socat (native Gateway usually uses 4002); inspect the selected image rather than assuming identical internal ports. Bind API/VNC only to loopback/private container network; VNC stays off unless needed for login. Image migration can change variables; never use an unpinned `latest`.
-
-2FA/manual login may be required, and daily restart/weekly reauthentication exists; do not promise a perpetual one-time login. Reconnect the socket with bounded backoff, mark the venue unavailable and re-fetch account/orders before re-enabling writes. Do not defeat 2FA or leak gateway ports through the public reverse proxy. [API settings](https://interactivebrokers.com/docs/tws-api/doc/api-settings.md), [reauthentication](https://interactivebrokers.com/docs/tws-api/doc/tws-settings/daily-weekly-reauthentication.md).
-
-### TWS mapping
-
-Use actual installed library signatures. The correct connection shape is `new IBApi({host,port,clientId}).connect()`, not a guessed `connect(host,port,id)` overload. Register event listeners before connecting. Await `nextValidId`, synchronize IDs with observed orders, and allocate sequential IDs durably; never reset the broker's order sequence to resolve a collision.
-
-| Boundary           | TWS requests / events                                                                                                                                                                                             |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Account            | `reqManagedAccts`, `reqAccountSummary(reqId,"All",tags)` filtered to configured account; `accountSummaryEnd` marks initial completeness; `reqPnL` for day PnL                                                     |
-| Holdings           | `reqPositions` + `position`/`positionEnd`, filtered to owned account; subscribe to updates where needed                                                                                                           |
-| Stocks/ETFs        | `reqMatchingSymbols`, then qualified `reqContractDetails`; persist `conId`, currency, exchange, multiplier and market-rule metadata                                                                               |
-| Options            | `reqSecDefOptParams` for underlying; choose explicit expiry/strike/right/trading class/multiplier, then qualify that exact contract. Do not request every full option chain with ambiguous `reqContractDetails`   |
-| Quotes             | `reqMktData`; `reqMarketDataType` and actual `marketDataType` callback; price tick/option computation callbacks; cancel subscriptions on teardown                                                                 |
-| Read-only research | `reqScannerParameters`, bounded `reqScannerSubscription`/`scannerData` + qualified contracts, `reqHistoricalData`/historical callbacks; honor pacing/entitlements/session metadata and cancel owned subscriptions |
-| Place              | `placeOrder(orderId, contract, order)` with configured account, MKT/LMT as supported, explicit TIF and persistent `orderRef`                                                                                      |
-| Cancel             | `cancelOrder` for the owned client/order; distinguish pending cancel from confirmed cancel and partial-fill races                                                                                                 |
-| Reconcile          | `reqOpenOrders`, `reqCompletedOrders`, `reqExecutions`; deduplicate execution IDs, track `permId`, and retain local history across daily broker-history limits                                                    |
-
-`reqAccountSummary` is not a two-second live balance feed: initial values arrive, then updates roughly every three minutes. Preserve per-field received times; use appropriate account/PnL subscriptions for fresher display. Average cost conventions for options can include multipliers—normalize deliberately, never compare directly to a quoted premium without verifying units.
-
-Data types: 1 live, 2 frozen, 3 delayed, 4 delayed-frozen. `reqMarketDataType(3)` asks for delayed data but the broker can return a better entitled type; label the callback result, not the requested type. Free delayed data is not a promise of every option/greek: option greeks normally require both option and underlying subscriptions. Missing greeks show unavailable. [Delayed data](https://interactivebrokers.com/docs/tws-api/doc/md/delayed-data.md), [options/greeks](https://interactivebrokers.com/docs/tws-api/doc/md/option-greeks.md), [option lookup](https://interactivebrokers.com/docs/tws-api/doc/contracts/option-chains.md).
-
-Buy stock/ETF shares and long single-leg options; sell only owned units under account reservations. IBKR option market orders are only enabled if current data, permissions and instrument support permit; our common options UX defaults to explicit limits. Brackets, if later requested, use native parent/child `parentId` and transmit ordering, not a guessed generic OCA conversion; they are outside this specification's single-leg order scope.
-
-Credentialed acceptance: verified PAPER account; genuine balance/holdings/stock and option quotes; user-confirmed stock limit submission/status; confirmed cancellation of a resting order; valid option limit submission/status/cancellation. Capture fills if the session permits; otherwise capture genuine pending/held/cancel results and report fill verification outstanding. Paper fills are IBKR's simulation, not real-market executions. Do not synthesize your own fills or downgrade to read-only when access is missing.
-
-## 10. Testing and evidence
+## 9. Testing and evidence
 
 Pinned Bun workspace, TypeScript strict, **Effect 4**, template **Vitest/@effect/vitest and browser/component tests**. Keep `bun:test` for shared boundary packages; preserve the template harness. Inject network/time/services and isolated temporary `bun:sqlite` databases. Root `bun run typecheck` checks app/shared projects; execution is not typechecking. Ordinary tests never contact real brokers/model/Telegram or spend tokens.
 
@@ -520,23 +478,20 @@ Pinned Bun workspace, TypeScript strict, **Effect 4**, template **Vitest/@effect
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Shared contract / default bootstrap  | Decimal quantities; option identifiers/multipliers/currencies; partial/canceled/unknown states; capability errors; reusable scenario harness compiled against the canonical contract                                                                                                                                                                                                     |
 | OKX adapter / OKX lane               | Exact signing bytes/query/body; immutable demo header; top-level AND per-item errors; spot base-vs-quote units; OPTION market rejection; limit option premium currencies; tick/lot rules; ack is working; fill/cancel reconciliation; missing data and timeout outcome                                                                                                                   |
-| IBKR adapter / IBKR lane             | Snapshot end markers and account isolation; correct qualified contract; option multiplier; delayed/frozen flags; nextValidId ordering; duplicate/partial/corrected executions; cancel-vs-fill race; disconnect-after-send; reconnect/account mismatch; daily history gaps                                                                                                                |
 | API policy / OKX lane                | Concurrent/replayed/expired confirms; token/session/hash mismatch; restart between DB commit and send; unknown outcome cannot resubmit; stale quote and changed holdings; cancel still works without a quote; reservations prevent oversell and premium-cap bypass                                                                                                                       |
 | Voice/model / OKX lane               | Real PCM-to-WAV contract; silence/over-cap/canceled stream; "buy fifteen" vs "buy fifty"; venue/expiry ambiguity; fractional holdings; negative utterance; malicious tool text; malformed tools; model timeout; spoken yes never sends; no embedded provider key                                                                                                                         |
-| Research/presentation / platform     | Natural summary/trending-stock/NVDA-chart/option requests select correct components; actual result IDs/contract filters; metric/universe labels; missing entitlements/Greeks/history; invalid or invented prices/citations; out-of-order/gapped bars and decimal units; SDK image failures; malicious UI props; late results cannot replace a review                                     |
+| Research/presentation / platform     | Natural summary/trending/chart/option requests select correct components; actual result IDs/contract filters; metric/universe labels; missing entitlements/Greeks/history; invalid or invented prices/citations; out-of-order/gapped bars and decimal units; SDK image failures; malicious UI props; late results cannot replace a review                                                |
 | Asset news / platform                | Independent subscribe/unsubscribe without trading rights; consented inferred interests/exclusions/expiry/reset; no raw transcript/account-size leakage; empty scope skips calls; overlapping minute jobs/rotation/cache; source-ID/asset/profile validation; timestamps; injected snippets; dedup/corrections; mute/quota/rate limits; restart/UNKNOWN sends; no news-to-trade execution |
 | UI / OKX lane                        | Input-envelope routing; audio is not a tap; NO initial selection; countdown and expired review; no stale result replacing current card; confirm only after deliberate selection; reconnect state and exit dialog                                                                                                                                                                         |
-| Credentialed integration / each lane | Real account reads plus explicitly confirmed create/status/cancel for the supported primary and option instruments; independently fetch and save sanitized broker ID/status evidence                                                                                                                                                                                                     |
+| Credentialed integration             | Real OKX demo account reads plus explicitly confirmed create/status/cancel for supported spot and option instruments; independently fetch and save sanitized broker ID/status evidence                                                                                                                                                                                                   |
 
-The shared broker-testkit supplies deterministic scenario transports, not assertions about incidental field counts. Each lane invokes the same behavior contract suite from its own test entry. A method merely resolving, a returned array length or a source-text match is not proof of trading behavior. A network test skipped for missing credentials is labeled **not verified**, not green integration.
-Boundary packages use `bun test` and explicit TypeScript checking. Root TanStack keeps template Vitest/Effect/browser checks and runs Vite/Nitro through Bun. G2 scripts use local Vite through Bun; native simulator/STT/Gateway remain external. Scoped commands (lane-package tests exist once their source is implemented):
+The shared broker-testkit supplies deterministic scenario transports, not assertions about incidental field counts. The OKX connector invokes the behavior contract suite from its test entry. A method merely resolving, a returned array length or a source-text match is not proof of trading behavior. A network test skipped for missing credentials is labeled **not verified**, not green integration.
+Boundary packages use `bun test` and explicit TypeScript checking. Root TanStack keeps template Vitest/Effect/browser checks and runs Vite/Nitro through Bun. G2 scripts use local Vite through Bun; native simulator/STT remain external. Scoped commands:
 
 ```bash
 bun run --filter @heads-up/contracts test
 bun run --filter @heads-up/connector-okx test
 bun run --filter @heads-up/connector-okx typecheck
-bun run --filter @heads-up/connector-ibkr test
-bun run --filter @heads-up/connector-ibkr typecheck
 bun run test:unit -- src/server
 bun run typecheck
 bun run --filter @heads-up/g2 test
@@ -560,61 +515,57 @@ Research journey on the actual lens framebuffer: ask for a factual summary → t
 
 If hardware is available: QR sideload on a reachable LAN URL, explicit backend whitelist/CORS, same speech journey through the G2 mic, phone-lock/relaunch and plugin-switch behavior. Simulator results alone cannot establish BLE timing or hardware audio; physical-device QA remains a separate technical acceptance gate.
 
-## 11. Infrastructure, configuration and packaging
+## 10. Infrastructure, configuration and packaging
 
-One Bun/Nitro application (port 3000), persistent SQLite trading state, private STT/cache and Gateway. Todo PGlite/Postgres are reference code, never the trading store. No Redis, queue service, Kubernetes or mandatory cloud database. Docker pins Bun 1.4.4 and `bun.lock`; Ubuntu VPS is the only deployment target. Shutdown disposes scopes, stops audio ingress and drains dispatch without resending before closing resources. Liveness is non-sensitive; readiness separates broker/provider failures.
+One Bun/Nitro application (port 3000), persistent SQLite trading state and private STT/cache. Todo PGlite/Postgres are reference code, never the trading store. No Redis, queue service, Kubernetes or mandatory cloud database. Docker pins Bun 1.4.4 and `bun.lock`; Ubuntu VPS is the only deployment target. Shutdown disposes scopes, stops audio ingress and drains dispatch without resending before closing resources. Liveness is non-sensitive; readiness separates broker/provider failures.
 
-Development: template app on 3000 and SDK bridge on 5173, both through Bun. Deployment: Ubuntu VPS, Docker Compose and Caddy for TLS/WS forwarding to one app origin. Publish HTTPS only; keep Gateway, STT, database and telemetry private. See [VPS deployment](docs/guides/app-docker.md). Phone localhost is not the VPS; packaged SDK origins still need explicit CORS/preflight/WS handling and an exact network whitelist.
+Development: template app on 3000 and SDK bridge on 5173, both through Bun. Deployment: Ubuntu VPS, Docker Compose and Caddy for TLS/WS forwarding to one app origin. Publish HTTPS only; keep STT, database and telemetry private. See [VPS deployment](docs/guides/app-docker.md). Phone localhost is not the VPS; packaged SDK origins still need explicit CORS/preflight/WS handling and an exact network whitelist.
 
-`.env.example` defines server/build config; optional telemetry stays separate. `SWISSAI_*`, `STT_*`, `OKX_*`, `IBKR_*`, `TWS_*`, `TELEGRAM_*`, `NEWS_*`, `BRAVE_SEARCH_API_KEY` and `DATA_DIR` are server-only. Only public `VITE_API_BASE_URL` enters SDK assets. Scope env per service; disable sensitive replay/autocapture. News readiness separately reports scheduler, model-search, sources and Telegram delivery failures.
+`.env.example` defines server/build config; optional telemetry stays separate. `SWISSAI_*`, `STT_*`, `OKX_*`, `TELEGRAM_*`, `NEWS_*`, `BRAVE_SEARCH_API_KEY` and `DATA_DIR` are server-only. Only public `VITE_API_BASE_URL` enters SDK assets. Scope env per service; disable sensitive replay/autocapture. News readiness separately reports scheduler, model-search, sources and Telegram delivery failures.
 
 Environment rules:
 
 - `SWISSAI_MODEL` and endpoint intentionally blank until configured. No model-selection UI.
 - `STT_BASE_URL` includes `/v1`; optional key supports another compatible STT server.
 - `OKX_PROFILE=global-demo` maps only to a reviewed regional endpoint profile; no arbitrary signed URL.
-- `IBKR_ACCOUNT` binds broker reads/writes; `TWS_USERID`/`TWS_PASSWORD` are gateway login values. Native Gateway needs no Docker login env. Pass container secrets via secret files outside version control where practical.
-- `IBKR_CLIENT_ID=17` is not an account identifier. `IBKR_PORT=4002` is the client-facing development port; container service mapping is documented in §9.
 - Policy constants from §7 live in tested server policy config; do not inflate the env file with unused toggles. No production trading toggle exists.
 
 Manifest: user-visible name **SeeThrough**, edition `202601`, valid package ID, installed `min_sdk_version`, `g2-microphone` and our exact network origins. Reuse the supplied Aperture app icon. Build Vite assets with Bun, then invoke the locally installed CLI with `bun run --bun evenhub pack app.json dist --sdk-ver 0.0.16 -o see-through.ehpk` from `apps/g2`. CLI derives `min_app_version`; do not manually pin an unverified minimum. The official simulator's native executable still runs as native code; verify its launcher/CLI under Bun rather than assuming Node shebangs are harmless. [Packaging](https://hub.evenrealities.com/docs/ship/packaging).
 
-## 12. Module ownership and application composition
+## 11. Module ownership and application composition
 
-| Module                        | Responsibility                                                                                                             |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `src/**`                      | TanStack/React companion, Effect application/policy services, HTTP routes and Telegram integration                         |
-| `apps/g2/**`                  | Browser-safe SDK/lens renderer, gesture routing and microphone transport using the shared view model                       |
-| `packages/contracts/**`       | Canonical Effect wire schemas, typed service boundaries, research/presentation, broker, news/profile and Telegram protocol |
-| `packages/broker-testkit/**`  | Reusable deterministic offline connector scenarios and integrity assertions                                                |
-| `packages/connectors/okx/**`  | OKX demo transport, signing, metadata normalization and broker lifecycle                                                   |
-| `packages/connectors/ibkr/**` | IBKR paper socket/session, metadata normalization and broker lifecycle                                                     |
-| `infra/{app,stt,ibkr}/**`     | Ubuntu application, private transcription and private Gateway configuration                                                |
+| Module                       | Responsibility                                                                                                             |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `src/**`                     | TanStack/React website, Effect application/policy services, HTTP routes and Telegram integration                           |
+| `apps/g2/**`                 | Browser-safe SDK/lens renderer, gesture routing and microphone transport using the shared view model                       |
+| `packages/contracts/**`      | Canonical Effect wire schemas, typed service boundaries, research/presentation, broker, news/profile and Telegram protocol |
+| `packages/broker-testkit/**` | Reusable deterministic offline connector scenarios and integrity assertions                                                |
+| `packages/connectors/okx/**` | OKX demo transport, signing, metadata normalization and broker lifecycle                                                   |
+| `infra/{app,stt}/**`         | Ubuntu application and private transcription configuration                                                                 |
 
-Platform services depend on shared broker interfaces, not concrete connector internals. The sole application composition root, `src/server/main.ts`, registers both real adapters and binds HTTP/WebSocket lifecycles. Compose wiring assembles the application and private dependencies; no per-venue API or duplicate authorization stack.
+Platform services depend on shared broker interfaces, not concrete connector internals. The sole application composition root, `src/server/main.ts`, registers the OKX demo adapter and binds HTTP/WebSocket lifecycles. Compose wiring assembles the application and private dependencies; no per-venue API or duplicate authorization stack.
 
-Inject deterministic scenarios only in offline tests. Production never imports testkit fixtures as fallback adapters. Shared contract/configuration changes must migrate every affected caller together; application integration validates both venues and Telegram through the same durable policy.
+Inject deterministic scenarios only in offline tests. Production never imports testkit fixtures as fallback adapters. Shared contract/configuration changes must migrate every affected caller together; application integration validates OKX demo and Telegram through the same durable policy.
 
-## 13. Completion criteria
+## 12. Completion criteria
 
 - [ ] Real configured Swiss AI LB endpoint/model successfully performs read tools and structured proposals; nothing hardcoded to GLM.
 - [ ] One frontend runs in the official simulator and, if available, phone/G2; lens output is SDK containers, not an HTML mockup.
-- [ ] Tool-grounded summary, trending/ranking, actual historical chart and supported option components render on native lenses and React; the LLM selects typed components/data refs, and server schemas/provenance reject invented data or arbitrary UI.
+- [ ] Tool-grounded summary, trending/ranking, actual historical chart and supported option components render on native lenses; the LLM selects typed components/data refs, and server schemas/provenance reject invented data or arbitrary UI.
 - [ ] SeeThrough naming, Aperture assets, kit tokens/typography/component treatments and calm copy are applied; no competing template/external design authority. G2 uses the kit's monochrome adaptation and real SDK images, not HTML chart proof.
 - [ ] Actual mic PCM reaches server STT and produces a reviewable transcript/intent; typed tests are reported separately.
-- [ ] Both adapters report real paper/demo account/holdings/quotes and submit/reconcile/cancel real broker-owned orders.
-- [ ] Separate explicit SeeThrough News subscription lets the LLM maintain consent-scoped interests and select real cited news; minute cron deduplicates jobs/stories; actual opt-in Telegram message ID and shared React/active-G2 inbox are verified. Editable exclusions/reset/unsubscribe, mute, quotas and uncertain sends never bypass privacy or trading policy.
-- [ ] Stock/ETF and specified single-leg option flows meet capability/entitlement checks; unavailable requested capability is reported, not replaced silently.
+- [ ] The OKX demo adapter reports real account/holdings/quotes and submits/reconciles/cancels real broker-owned orders.
+- [ ] Separate explicit SeeThrough News subscription lets the LLM maintain consent-scoped interests and select real cited news; minute cron deduplicates jobs/stories; actual opt-in Telegram message ID and shared active-G2 inbox are verified. Editable exclusions/reset/unsubscribe, mute, quotas and uncertain sends never bypass privacy or trading policy.
+- [ ] Spot and specified single-leg option flows meet capability/entitlement checks; unavailable requested capability is reported, not replaced silently.
 - [ ] Every broker mutation, including cancel, uses the same default-NO immutable review and explicit tap. Duplicate/restarted/unknown operations never blindly resend.
 - [ ] Unit, contract, policy, voice and actual-surface simulator checks have recorded commands/results; broker and model integration evidence is independently labeled.
-- [ ] Both real adapters are registered in the single application composition; the cross-venue simulator journey passes and actual prerequisites/limits are documented. Package-local checks do not replace cross-boundary proof.
+- [ ] The OKX demo adapter is registered in the single application composition; the simulator journey passes and actual prerequisites/limits are documented. Package-local checks do not replace cross-boundary proof.
 
 ### Primary documentation index
 
 - [Even architecture](https://hub.evenrealities.com/docs/get-started/architecture), [first app](https://hub.evenrealities.com/docs/get-started/quickstart/first-app), [display](https://hub.evenrealities.com/docs/build/display), [events/audio](https://hub.evenrealities.com/docs/build/device-apis), [ASR source](https://github.com/even-realities/evenhub-templates/tree/main/asr).
 - [Even simulator](https://hub.evenrealities.com/docs/test/simulator), [networking](https://hub.evenrealities.com/docs/build/networking), [lifecycle](https://hub.evenrealities.com/docs/build/background-lifecycle), [packaging](https://hub.evenrealities.com/docs/ship/packaging).
 - [OKX v5](https://www.okx.com/docs-v5/en/): Demo Trading Services, REST Authentication, instruments, balances, trade/order parameters and order status.
-- [IBKR TWS index](https://interactivebrokers.com/docs/tws-api/llms.txt), [account summary](https://interactivebrokers.com/docs/tws-api/doc/accounts/summary.md), [order status](https://interactivebrokers.com/docs/tws-api/doc/order-management/order-status.md), [execution/history semantics](https://interactivebrokers.com/docs/tws-api/doc/order-management/execution-details.md), [next valid ID](https://interactivebrokers.com/docs/tws-api/doc/next-valid-id.md), [Node client](https://github.com/stoqey/ib), [Gateway deployment](https://github.com/gnzsnz/ib-gateway-docker).
 - [Speaches installation](https://speaches.ai/installation/), [transcription](https://speaches.ai/usage/speech-to-text/).
 - [Bun compatibility](https://bun.sh/docs/runtime/nodejs-compat.md), [HTTP server](https://bun.sh/docs/runtime/http/server.md), [WebSockets](https://bun.sh/docs/runtime/http/websockets.md), [SQLite](https://bun.sh/docs/runtime/sqlite.md), [workspaces](https://bun.sh/docs/pm/workspaces.md), [runtime flags](https://bun.sh/docs/runtime.md), [tests](https://bun.sh/docs/test.md), [TypeScript](https://bun.sh/docs/runtime/typescript.md).
 

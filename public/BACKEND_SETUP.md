@@ -6,10 +6,9 @@ The Even Realities App hosts the SDK bridge on the phone. Its setup webview conn
 
 ## 1. Prerequisites
 
-- Ubuntu 24.04 LTS VPS, Docker Engine with Compose, a DNS name pointing to it, and inbound TCP 80/443. Restrict SSH. The included Gateway deployment selects **linux/arm64**; use an architecture-compatible host and actually reviewed images.
+- Ubuntu 24.04 LTS VPS, Docker Engine with Compose, a DNS name pointing to it, and inbound TCP 80/443. Restrict SSH.
 - Bun **1.4.4** for source builds, the repository and its single `bun.lock`. Use `bun install --frozen-lockfile`; do not replace the lockfile.
 - Each user needs an actual OKX **demo-issued** read/trade key, secret and passphrase for `global-demo`; live keys/real-money trading are not supported. Bind keys to your backend's outbound IP where supported and never enable Withdraw.
-- Optional operator-only **IBKR PAPER** demonstration: genuine account, Gateway login/2FA and exact account binding. Personal OKX users never inherit its account or session. Neither a DU prefix nor port 4002 proves PAPER mode.
 - Your configured Swiss AI load-balancer endpoint, API key and one tool-capable model. A failed compatibility probe blocks model requests; there is no alternate-model fallback.
 - A private Speaches-compatible STT service and the exact installed transcription model.
 - Optional news: a BotFather-created private bot, numeric owner user ID, webhook secret, Brave Search key and an explicit source-host allowlist.
@@ -27,9 +26,7 @@ Create an owner-only directory outside the checkout, for example `/etc/headsup`,
 | `SWISSAI_BASE_URL`, `SWISSAI_API_KEY`, `SWISSAI_MODEL`                                             | One configured model provider.                                                                                                                                                                   |
 | `STT_BASE_URL=http://stt:8000/v1`, `STT_MODEL`, optional `STT_API_KEY`                             | Private transcription adapter. `localhost` in a container is that container, not the VPS.                                                                                                        |
 | `OKX_PROFILE=global-demo`, `OKX_API_KEY`, `OKX_API_SECRET`, `OKX_API_PASSPHRASE`                   | Demo-only broker authentication.                                                                                                                                                                 |
-| `PERSONAL_ACCOUNTS_KEY`, `PERSONAL_ACCOUNTS_LIMIT=100` | Persistent server-only 32-byte encryption key as 64 hex characters; cap personal accounts. Generate privately with `openssl rand -hex 32`. Never generate an ephemeral fallback or put it in a frontend variable. |
-| `IBKR_HOST=ib-gateway`, `IBKR_PORT=4004`, `IBKR_CLIENT_ID=17`, `IBKR_ACCOUNT`                      | Application-side binding to the private Gateway bridge. Never choose the first returned account automatically.                                                                                   |
-| `IBKR_PAPER_VERIFIED`, `IBKR_READ_WRITE_VERIFIED`                                                  | Leave false until a human verifies the real PAPER interface and Read-Only API is disabled. Then explicitly set true.                                                                             |
+| `PERSONAL_ACCOUNTS_KEY`, `PERSONAL_ACCOUNTS_LIMIT=100`                                             | Persistent server-only 32-byte encryption key as 64 hex characters; cap personal accounts. Generate privately with `openssl rand -hex 32`. Never generate an ephemeral fallback or put it in a frontend variable. |
 | `NEWS_ENABLED=false`                                                                               | Leave the scheduler disabled until news setup and separate consent are verified.                                                                                                                 |
 | `NEWS_CRON_TOKEN`                                                                                  | A dedicated random token for private minute-cron requests.                                                                                                                                       |
 | `BRAVE_SEARCH_API_KEY`, `NEWS_SOURCE_HOSTS`                                                        | Genuine search credentials and comma-separated permitted publisher hosts.                                                                                                                        |
@@ -39,29 +36,7 @@ Create an owner-only directory outside the checkout, for example `/etc/headsup`,
 
 Do not enable Sentry replay, PostHog autocapture or account/message/audio analytics on product surfaces. Raw audio and voice transcripts must not be persisted for personalization.
 
-## 3. Prepare the private Gateway and STT services
-
-### IBKR PAPER Gateway
-
-Inspect a real compatible upstream IBC image manifest and set its immutable digest. The repository intentionally supplies no invented digest or certified Gateway build. The current Compose file expects a reviewed ARM64 IBC image and its documented password-file/socat configuration; do not substitute an incompatible image.
-
-Set these Compose inputs in your operator shell or a protected Compose environment file, **not** in frontend configuration:
-
-```sh
-export IBKR_GATEWAY_DIGEST='<verified 64 hexadecimal characters after sha256:>'
-export TWS_USERID='<actual PAPER login username>'
-export IBKR_PASSWORD_FILE='/etc/headsup/ibkr-password'
-```
-
-Store the password in that owner-only file, not in the command line. Run from repository root:
-
-```sh
-docker compose -f infra/ibkr/compose.yaml up -d
-```
-
-Complete login/2FA and inspect the actual PAPER session. Enable socket clients, disable Read-Only API, verify the configured account and use the fixed nonzero client ID. The private application connects to `ib-gateway:4004`. Host access is **127.0.0.1:4002 → container 4004 → Gateway 4002**. Never expose these ports publicly.
-
-If GUI maintenance is needed, supply an owner-only `IBKR_VNC_PASSWORD_FILE` and explicitly add `infra/ibkr/compose.login.yaml`. Reach 127.0.0.1:5900 only through SSH forwarding; recreate without that overlay after login. Daily/weekly reauthentication remains manual. Reconnection does not bypass 2FA or replay orders.
+## 3. Prepare the private STT service
 
 ### Private transcription
 
@@ -74,8 +49,7 @@ export STT_IMAGE_DIGEST='sha256:<actually reviewed image digest>'
 The STT overlay uses the app's private Docker network; port 8000 is not public. Install the exact `STT_MODEL` in its persistent model cache using the reviewed image's supported download method. If the image provides `uvx`, the documented Speaches CLI flow is:
 
 ```sh
-docker compose -f infra/app/compose.yaml -f infra/app/compose.broker.yaml \
-  -f infra/stt/compose.yaml exec stt \
+docker compose -f infra/app/compose.yaml -f infra/stt/compose.yaml exec stt \
   sh -lc 'SPEACHES_BASE_URL=http://127.0.0.1:8000 uvx speaches-cli model download Systran/faster-whisper-small'
 ```
 
@@ -88,12 +62,11 @@ From repository root:
 ```sh
 export APP_DOMAIN='your-actual-dns-name'
 export APP_ENV_FILE='/etc/headsup/app.env'
-docker compose -f infra/app/compose.yaml -f infra/app/compose.broker.yaml \
-  -f infra/stt/compose.yaml up -d --build
+docker compose -f infra/app/compose.yaml -f infra/stt/compose.yaml up -d --build
 docker compose -f infra/app/compose.yaml logs --tail 50 app
 ```
 
-`APP_DOMAIN`, `APP_ENV_FILE`, `STT_IMAGE_DIGEST` and the Gateway inputs are Compose interpolation values. The app's `env_file` does **not** automatically populate the operator shell or Compose interpolation.
+`APP_DOMAIN`, `APP_ENV_FILE` and `STT_IMAGE_DIGEST` are Compose interpolation values. The app's `env_file` does **not** automatically populate the operator shell or Compose interpolation.
 
 The image builds the G2 bundle first with the public backend origin, copies it into `public/g2`, then builds the website/backend so Nitro indexes all static assets. Caddy serves HTTPS/WSS through the single Bun process:
 
@@ -104,7 +77,7 @@ The image builds the G2 bundle first with the public backend origin, copies it i
 - `/healthz` — basic process health, **not** broker/model readiness or live acceptance.
 - `/internal/*` — denied at public ingress. The app additionally verifies the cron token.
 
-Only Caddy's 80/443 are public. App port 3000 is host-loopback for cron; STT and Gateway remain private. Do not publish extra broker/STT/telemetry ports.
+Only Caddy's 80/443 are public. App port 3000 is host-loopback for cron; STT remains private. Do not publish extra broker/STT/telemetry ports.
 
 The startup **single-use, five-minute operator pairing code** is for the operator demonstration only. Do not give it to public users. Personal users open setup and submit their own OKX demo key, secret and passphrase. The server verifies credentials with OKX before issuing a user-scoped session. On another device or after expiry, reconnect with the same credentials; no shared operator code is needed. Model, transcription, search and broker credentials for other users are never returned to the client.
 
@@ -162,7 +135,7 @@ News is independent from trading and disabled by default. Each private Telegram 
 1. Configure the actual bot token, username, webhook secret, Brave key and permitted source hosts. `TELEGRAM_OWNER_USER_ID` optionally binds the existing G2 owner's news to their private chat; it is not an allowlist for other subscribers. The webhook validates Telegram's secret header and accepts only matching private sender/chat identities.
 2. Register `https://your-actual-dns-name/v1/telegram/webhook` through Telegram's `setWebhook`, including the same `secret_token`. Keep the token-bearing Bot API URL and secret in a mode-0600 curl config/request file, not shell history, process arguments or public logs. Verify Telegram's actual response; deployment does not register it automatically. See [Telegram setWebhook](https://core.telegram.org/bots/api#setwebhook).
 3. From glasses, say “Link my Telegram.” Open the single-use link in the setup handoff and press Start. The challenge links only the authenticated personal account that requested it; an existing direct-bot feed is disabled when that same private chat becomes linked. The operator's legacy challenge remains restricted to its configured identity. Linking never enables delivery or research-history inference.
-4. Other users open the bot and send `/start`, then add genuine instruments with `/watch okx BTC-USDT` or `/watch ibkr <contract-id>`, and explicitly send `/subscribe`. `/unwatch <venue> <instrument-id>`, `/exclude <canonical-topic-id>`, `/reset`, `/mute 60` and `/unsubscribe` affect only the sender. These structured settings are not a chat reader or trading commands. New subscribers receive only watchlist-personalized cited news, never the owner's holdings, research history, sessions or broker access. The authenticated G2 owner keeps separate research-personalization consent and settings.
+4. Other users open the bot and send `/start`, then add genuine instruments with `/watch okx BTC-USDT`, and explicitly send `/subscribe`. `/unwatch okx <instrument-id>`, `/exclude <canonical-topic-id>`, `/reset`, `/mute 60` and `/unsubscribe` affect only the sender. These structured settings are not a chat reader or trading commands. New subscribers receive only watchlist-personalized cited news, never the owner's holdings, research history, sessions or broker access. The authenticated G2 owner keeps separate research-personalization consent and settings.
 5. Set `NEWS_ENABLED=true` only after provider/source setup and explicit subscription. Recreate the app with the protected env file.
 6. Create root-owned `/etc/headsup/news-curl.conf` (0600) with `header = "Authorization: Bearer ACTUAL_NEWS_CRON_TOKEN"`. Use the same secret as the app; never publish this file.
 7. Install `infra/app/news.cron` as `/etc/cron.d/headsup-news`, root-owned mode 0644. It calls the DB-owning process on host loopback every minute; it is not a second application worker or GitHub scheduler.
@@ -175,10 +148,10 @@ No matching articles means no fabricated story. Search/model results are validat
 
 Use a dedicated paper/demo account. Every **create and cancel** needs a fresh immutable review and explicit glasses tap. Never test by automatically confirming HTTP requests, speaking “yes,” replaying idempotency keys with changed terms or generating new IDs after UNKNOWN outcomes.
 
-- Read actual account/PnL/positions/open orders and exact venue-qualified stock/spot/option metadata, quote modes and source times. Missing data remains unavailable.
+- Read actual account/PnL/positions/open orders and exact OKX spot/option metadata, quote modes and source times. Missing data remains unavailable.
 - Inspect genuine model-selected summaries, scoped rankings, historical charts and exact option terms. Rankings disclose universe/metric; charts never interpolate fake bars.
 - Authorize a small permitted order, record actual broker ID/status/requested/filled/remaining/average-fill-or-null, then separately authorize cancellation of a resting order. Acknowledged, held or canceled is not filled.
-- OKX premium/outlay conversion needs a genuine fresh USD index; USDT parity is not assumed. IBKR market data/trading permissions and actual PAPER/read-write settings must be verified independently.
+- OKX premium/outlay conversion needs a genuine fresh USD index; USDT parity is not assumed.
 - Exercise consented glasses speech through private STT and the configured Swiss AI model. Fixture PCM tests do not prove transcription, microphone quality or latency.
 - Disconnect/restart once under supervision; verify genuine reconciliation without resubmission. Missing broker history is not evidence that a mutation never happened.
 
@@ -188,10 +161,10 @@ The `app_data` Docker volume owns trading/news SQLite state, WAL and dedup histo
 
 Disable cron and stop ingress before upgrades. Shutdown closes audio/WebSockets, drains owned broker work, releases adapters and closes SQLite. Startup expires reviews and reconciles nonterminal operations. UNKNOWN writes and sends are investigated, never replayed automatically.
 
-| Symptom                            | Next action                                                                                                                              |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Website loads but glasses do not   | Open `/g2/` through Even App, not a normal browser; verify exact HTTPS origin, whitelist, CORS and SDK version.                          |
-| Account unavailable                | Check server-only credentials, venue mode, exact account binding, real permissions and Gateway login/2FA. No sample balance is expected. |
+| Symptom                            | Next action                                                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Website loads but glasses do not   | Open `/g2/` through Even App, not a normal browser; verify exact HTTPS origin, whitelist, CORS and SDK version.                      |
+| Account unavailable                | Check server-only OKX demo credentials, `global-demo` profile, IP restrictions and real permissions. No sample balance is expected.  |
 | Model setup error                  | Verify the one configured endpoint/model/key and its read-only tool probe; do not switch providers silently.                             |
 | STT unavailable                    | Verify private routing, installed exact model and actual transcription endpoint before microphone acceptance.                            |
 | News stays disabled                | Check real owner-chat pairing, separate subscription, scheduler flag/token, source allowlist and provider access.                        |

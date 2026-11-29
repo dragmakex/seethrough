@@ -79,9 +79,9 @@ describe("broker wire boundaries", () => {
   })
   test("preserves partial-fill facts on a canceled remainder and unknown status", () => {
     const partial = {
-      venue: "ibkr",
+      venue: "okx",
       accountId: "fixture",
-      instrument: { venue: "ibkr", id: "123" },
+      instrument: { venue: "okx", id: "BTC-USDT" },
       clientOrderId: "fixture-1",
       venueOrderId: "17",
       status: "canceled",
@@ -109,30 +109,30 @@ describe("broker wire boundaries", () => {
 
   test("option identity keeps symbol, contract terms and real multiplier/currencies apart", () => {
     const option: typeof Instrument.Type = {
-      venue: "ibkr",
-      id: "70960519",
-      symbol: "AAPL  260619C00100000",
-      name: "AAPL Jun 26 100 Call",
+      venue: "okx",
+      id: "BTC-USD-260619-100000-C",
+      symbol: "BTC-USD-260619-100000-C",
+      name: "BTC Jun 26 100000 Call",
       kind: "option",
       quantityUnit: "contract",
-      priceCurrency: "USD",
-      settlementCurrency: "USD",
-      tickSize: "0.01",
+      priceCurrency: "BTC",
+      settlementCurrency: "BTC",
+      tickSize: "0.0005",
       lotSize: "1",
       minQuantity: "1",
-      contractValue: "100",
-      contractValueCurrency: "USD",
+      contractValue: "0.01",
+      contractValueCurrency: "BTC",
       option: {
-        underlying: "AAPL",
+        underlying: "BTC-USD",
         expiry: "2026-06-19",
-        strike: "100",
+        strike: "100000",
         right: "call",
       },
       orderTypes: ["limit", "market"],
     }
     expect(Schema.decodeUnknownSync(Instrument)(option)).toMatchObject({
-      contractValue: "100",
-      option: { strike: "100" },
+      contractValue: "0.01",
+      option: { strike: "100000" },
     })
     expect(option.symbol !== option.option?.underlying).toBe(true)
     const terms = option.option
@@ -241,7 +241,7 @@ describe("Telegram asset news boundaries", () => {
   test("requires cited asset news and cannot turn it into a broker intent", () => {
     const news = {
       id: "story-1",
-      assets: [{ venue: "ibkr", id: "123" }],
+      assets: [{ venue: "okx", id: "BTC-USDT" }],
       headline: "Issuer filing published",
       summary: "The issuer published a filing.",
       sources: [{
@@ -444,11 +444,11 @@ describe("research component boundaries", () => {
   test("market data capability descriptors stay honest and venue-bound", () => {
     expect(
       Schema.decodeUnknownSync(MarketDataCapabilities)({
-        venue: "ibkr",
+        venue: "okx",
         history: true,
         discovery: true,
         optionChains: true,
-        coverage: "Gateway-entitled scanner locations",
+        coverage: "OKX global demo spot and option markets",
       }),
     )
       .toMatchObject({ history: true })

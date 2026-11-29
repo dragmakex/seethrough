@@ -85,15 +85,15 @@ export const reconcileScenario = (adapter: BrokerAdapter, expected: OrderRef) =>
   )
 
 /**
- * Deterministic venue-agnostic world each lane adapts from its own scripted transport.
- * The suite drives the canonical adapter contract only; lane-owned quirks (OKX signing,
- * IBKR end markers) stay in lane tests. No network access: every method is scripted.
+ * Deterministic venue-agnostic world each connector adapts from its own scripted transport.
+ * The suite drives the canonical adapter contract only; venue-specific quirks (such as OKX signing)
+ * stay in connector tests. No network access: every method is scripted.
  */
 export interface BehaviorWorld {
   /** Tradable instrument the scripted venue qualifies, with real terms (tick/lot/multiplier). */
   readonly instrument: Instrument
   readonly accountId: string
-  /** Alphanumeric id valid on both venues (OKX ≤32; IBKR orderRef). */
+  /** Alphanumeric id valid on OKX (≤32 chars). */
   readonly clientOrderId: (suffix: string) => string
   /** Fresh, currently valid order for the world's instrument and quote state. */
   prepare(): Promise<PreparedOrder>

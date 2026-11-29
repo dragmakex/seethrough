@@ -1,9 +1,0 @@
-# Start the separately supervised PAPER Gateway first, then merge this app overlay.
-services:
-  app:
-    networks:
-      - broker
-networks:
-  broker:
-    external: true
-    name: see-through-broker
