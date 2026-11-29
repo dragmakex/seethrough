@@ -222,6 +222,61 @@ describe("bounded audio", () => {
     expect(calls).toBe(1)
   })
 })
+describe("model completion compatibility", () => {
+  const config = {
+    baseUrl: "https://configured.example/v1",
+    apiKey: "fixture-only",
+    model: "configured",
+  }
+  it("accepts an ordinary text response with nullable tool calls", async () => {
+    const model = createModel(config, {
+      fetch: async () =>
+        Response.json({
+          choices: [{
+            message: { content: "A real response fixture", tool_calls: null },
+          }],
+        }),
+    })
+    expect(await Effect.runPromise(model.complete([], []))).toEqual({
+      content: "A real response fixture",
+      tool_calls: [],
+    })
+  })
+  it("does not disguise malformed tool calls as a transport failure", async () => {
+    const model = createModel(config, {
+      fetch: async () =>
+        Response.json({
+          choices: [{ message: { content: null, tool_calls: [{}] } }],
+        }),
+    })
+    await expect(Effect.runPromise(model.complete([], [])))
+      .rejects
+      .toMatchObject({ code: "MODEL_SCHEMA" })
+  })
+  it("rejects malformed provider JSON as a schema failure, not a fake completion", async () => {
+    const model = createModel(config, {
+      fetch: async () =>
+        new Response("provider unavailable", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    })
+    await expect(Effect.runPromise(model.complete([], [])))
+      .rejects
+      .toMatchObject({ code: "PROVIDER_SCHEMA" })
+  })
+  it("distinguishes the provider deadline from invalid model output", async () => {
+    const model = createModel(config, {
+      fetch: async () => {
+        throw new DOMException("deadline", "TimeoutError")
+      },
+    })
+    await expect(Effect.runPromise(model.complete([], [])))
+      .rejects
+      .toMatchObject({ code: "MODEL_TIMEOUT" })
+  })
+})
+
 describe("hostile model transport", () => {
   it("never substitutes configuration or accepts malformed tool payloads", async () => {
     let calls = 0
@@ -581,13 +636,19 @@ describe("automatic voice routing and grounded terminal actions", () => {
   it("routes an explicit venue request and proposes a default-NO review without execution", async () => {
     const f = fixture(
       scripted([
+        call("search_instruments", {
+          venue: "okx",
+          query: "BTC-USDT",
+        }),
         call("propose_action", {
-          kind: "place",
-          instrument: { venue: "okx", id: "BTC-USDT" },
-          side: "buy",
-          quantity: "0.1",
-          orderType: "limit",
-          limitPrice: "50000",
+          intent: {
+            kind: "place",
+            instrument: { venue: "okx", id: "BTC-USDT" },
+            side: "buy",
+            quantity: { kind: "units", value: "0.1" },
+            orderType: "limit",
+            limitPrice: "50000",
+          },
         }),
       ]),
     )

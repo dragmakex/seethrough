@@ -80,7 +80,14 @@ export async function readProviderJson(
       }
       text += decoder.decode(chunk.value, { stream: true })
     }
-    return parseJson(text + decoder.decode()) as unknown
+    try {
+      return parseJson(text + decoder.decode()) as unknown
+    } catch {
+      throw new PlatformError({
+        code: "PROVIDER_SCHEMA",
+        message: "Provider response was not valid JSON",
+      })
+    }
   } finally {
     await reader.cancel().catch(() => {})
     reader.releaseLock()
@@ -160,17 +167,28 @@ export function createModel(
           })
         }
         const message = choice.message
-        return Schema.decodeUnknownSync(Reply)({
-          content: "content" in message ? message.content : null,
-          tool_calls: "tool_calls" in message ? message.tool_calls : [],
-        }, { onExcessProperty: "error" })
+        try {
+          return Schema.decodeUnknownSync(Reply)({
+            content: "content" in message ? message.content ?? null : null,
+            tool_calls: "tool_calls" in message ? message.tool_calls ?? [] : [],
+          }, { onExcessProperty: "error" })
+        } catch {
+          throw new PlatformError({
+            code: "MODEL_SCHEMA",
+            message: "Model message has invalid content or tool calls",
+          })
+        }
       },
       catch: error =>
         Schema.is(PlatformError)(error)
           ? error
           : new PlatformError({
-            code: "MODEL_TRANSPORT",
-            message: "Model request failed or returned invalid output",
+            code: error instanceof Error && error.name === "TimeoutError"
+              ? "MODEL_TIMEOUT"
+              : "MODEL_TRANSPORT",
+            message: error instanceof Error && error.name === "TimeoutError"
+              ? "Model request exceeded its 20-second deadline"
+              : "Model request failed or returned invalid output",
           }),
     })
   return {
