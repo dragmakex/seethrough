@@ -7,8 +7,18 @@ import {
   HistoryData,
   PresentationSelection,
 } from "../../packages/contracts/src/research"
-import { createModel, type ModelFetch, readProviderJson } from "./model"
-import { createResearch, ToolResultRegistry } from "./research"
+import {
+  createModel,
+  type ModelClient,
+  type ModelFetch,
+  type ModelReply,
+  readProviderJson,
+} from "./model"
+import {
+  createResearch,
+  type ResearchDependencies,
+  ToolResultRegistry,
+} from "./research"
 import { createStt, pcmToWav } from "./stt"
 import { createVoice } from "./voice"
 
@@ -424,5 +434,174 @@ describe("network cancellation", () => {
     await expect(readProviderJson(new Response("\"01234567890123456789\""), 8))
       .rejects
       .toMatchObject({ code: "PROVIDER_BOUNDS" })
+  })
+})
+
+describe("automatic voice routing and grounded terminal actions", () => {
+  const call = (
+    name: string,
+    args: unknown,
+    id = `call-${name}`,
+  ): ModelReply => ({
+    content: null,
+    tool_calls: [{
+      id,
+      type: "function",
+      function: { name, arguments: JSON.stringify(args) },
+    }],
+  })
+  function scripted(replies: readonly ModelReply[]): ModelClient {
+    let round = 0
+    return {
+      complete: () =>
+        replies[round]
+          ? Effect.succeed(replies[round++]!)
+          : Effect.die("Unexpected model turn"),
+    }
+  }
+  function fixture(model: ModelClient, options: {
+    venues?: readonly string[]
+    search?: BrokerAdapter["search"]
+    manageNews?: ResearchDependencies["manageNews"]
+  } = {}) {
+    let reads = 0, writes = 0, proposals = 0, time = history.receivedAt + 1
+    const searches: string[] = []
+    const unavailable = () => Effect.die("Unexpected provider operation")
+    const brokers = new Map<string, BrokerAdapter>()
+    for (const venue of options.venues ?? ["okx"]) {
+      brokers.set(venue, {
+        capabilities: {
+          venue,
+          label: venue,
+          environment: "demo",
+          kinds: ["spot"],
+          canRead: true,
+          canPlace: true,
+          canCancel: true,
+        },
+        connect: unavailable,
+        disconnect: unavailable,
+        quote: unavailable,
+        preview: unavailable,
+        reconcile: unavailable,
+        search: input => {
+          searches.push(`${venue}:${input.text}`)
+          return options.search
+            ? options.search(input)
+            : Effect.succeed([{ ...instrument, venue }])
+        },
+        positions: () => Effect.succeed([]),
+        orders: () => Effect.succeed([]),
+        account: () => {
+          reads++
+          return Effect.succeed({
+            venue,
+            accountId: "personal",
+            environment: "demo",
+            equity: null,
+            dayPnl: null,
+            available: [],
+            receivedAt: 1,
+          })
+        },
+        submit: () => {
+          writes++
+          return unavailable()
+        },
+        cancel: () => {
+          writes++
+          return unavailable()
+        },
+      })
+    }
+    const research = createResearch({
+      runtimePrompt:
+        "Resolve only permitted demo venues. Never execute a trade.",
+      brokers,
+      model,
+      markets: new Map([["okx", {
+        capabilities: {
+          venue: "okx",
+          history: true,
+          discovery: false,
+          optionChains: false,
+          coverage: "test",
+        },
+        history: () => Effect.succeed(history),
+        discover: unavailable,
+      }]]),
+      propose: (_sessionId, intent) => {
+        proposals++
+        return Effect.succeed({
+          id: "review",
+          token: "token",
+          ticketHash: "hash",
+          expiresAt: time + 60_000,
+          createdAt: time,
+          venue: intent.instrument.venue,
+          accountSuffix: "demo",
+          environment: "demo",
+          kind: intent.kind,
+          order: null,
+          cancel: null,
+          preview: null,
+          warnings: [],
+          defaultChoice: "NO",
+        })
+      },
+      ...(options.manageNews ? { manageNews: options.manageNews } : {}),
+      setAlert: unavailable,
+      searchNews: ({ assetIds }) =>
+        Effect.succeed([{
+          id: "news",
+          assets: assetIds,
+          headline: "Bitcoin filing",
+          summary: "Verified issuer filing",
+          sources: [{
+            id: "source",
+            url: "https://issuer.example/filing",
+            publisher: "Issuer",
+            publishedAt: null,
+            retrievedAt: time,
+          }],
+          discoveredAt: time,
+        }]),
+      now: () => time,
+    })
+    return {
+      research,
+      searches,
+      counts: () => ({ reads, writes, proposals }),
+      advance: (ms: number) => {
+        time += ms
+      },
+    }
+  }
+
+  it("routes an explicit venue request and proposes a default-NO review without execution", async () => {
+    const f = fixture(
+      scripted([
+        call("propose_action", {
+          kind: "place",
+          instrument: { venue: "okx", id: "BTC-USDT" },
+          side: "buy",
+          quantity: "0.1",
+          orderType: "limit",
+          limitPrice: "50000",
+        }),
+      ]),
+    )
+    const response = await Effect.runPromise(
+      f.research.respond("session", {
+        text: "draft a limit buy of BTC-USDT on okx",
+        venue: "okx",
+        requestId: "r1",
+      }),
+    )
+    expect(response.kind).toBe("proposal")
+    if (response.kind === "proposal") {
+      expect(response.review.defaultChoice).toBe("NO")
+    }
+    expect(f.counts()).toMatchObject({ proposals: 1, writes: 0 })
   })
 })

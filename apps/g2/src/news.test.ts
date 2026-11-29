@@ -242,16 +242,16 @@ test("all native news settings and quiet-hour pagination fit the glanceable disp
 test("watching a native full instrument sends only its canonical identity", async () => {
   const harness = apiHarness()
   const instrument = {
-    venue: "ibkr",
-    id: "265598",
-    symbol: "AAPL",
-    priceCurrency: "USD",
+    venue: "okx",
+    id: "ETH-USDT",
+    symbol: "ETH-USDT",
+    priceCurrency: "USDT",
   }
   await performNewsOperation(harness.api, { op: "watch", instrument }, () => {})
   expect(harness.writes).toEqual([{
     path: "/v1/news/interests",
     body: {
-      watchlist: [asset.instrument, { venue: "ibkr", id: "265598" }],
+      watchlist: [asset.instrument, { venue: "okx", id: "ETH-USDT" }],
       interests: [],
       exclusions: [],
     },

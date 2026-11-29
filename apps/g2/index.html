@@ -36,11 +36,23 @@
         role="status"
         aria-live="polite"
       >
-        Open in the Even App to pair with your backend.
+        Open in the Even App to connect your own OKX global demo account.
       </p>
+      <form id="okx-form" autocomplete="off">
+        <h2>Your OKX demo account</h2>
+        <p class="hint">Use your own OKX global demo API credentials. Keys are sent only to the backend, never saved on this phone. Reconnecting after forgetting or expiry requires your credentials again.</p>
+        <label for="api-key">Demo API key</label>
+        <input id="api-key" type="password" autocomplete="off" required />
+        <label for="api-secret">Demo API secret</label>
+        <input id="api-secret" type="password" autocomplete="off" required />
+        <label for="passphrase">Demo passphrase</label>
+        <input id="passphrase" type="password" autocomplete="off" required />
+        <button type="submit">Connect my OKX demo account</button>
+        <p class="hint">Phone setup only, not a trading browser. Speak on G2; trades need a deliberate tap on a default-NO review.</p>
+      </form>
       <form id="pair-form">
-        <h2>Pair your session</h2>
-        <label for="code">Six-digit pairing code</label>
+        <h2>Optional operator pairing</h2>
+        <label for="code">Operator-only six-digit pairing code</label>
         <div class="row">
           <input
             id="code"

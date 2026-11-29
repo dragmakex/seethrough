@@ -93,3 +93,26 @@ export const NewsProfileUpdate = Schema.Struct({
     }))
     .check(Schema.isMaxLength(20)),
 })
+
+/** Structured settings proposal; the server separately validates actual spoken consent. */
+export const NewsVoiceAction = Schema.Struct({
+  action: Schema.Literals([
+    "pair",
+    "subscribe",
+    "unsubscribe",
+    "watch",
+    "unwatch",
+    "mute",
+    "reset",
+    "research_on",
+    "research_off",
+  ]),
+  instruments: Schema.Array(InstrumentRef).check(Schema.isMaxLength(20)),
+  minutes: Schema.NullOr(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ minimum: 1, maximum: 43200 }),
+    ),
+  ),
+})
+export type NewsVoiceAction = typeof NewsVoiceAction.Type

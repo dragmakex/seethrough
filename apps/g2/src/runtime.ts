@@ -6,6 +6,7 @@ import {
 import * as Effect from "effect/Effect"
 import type {
   AssistantResponse,
+  OkxConnectionRequest,
   PlatformState,
   Review,
 } from "../../../packages/contracts/src/platform"
@@ -52,7 +53,7 @@ export class LensRuntime {
   private selectedIndex = 0
   private view: NativeView | null = null
   private review: ReviewSelection | null = null
-  private venue = ""
+  private venue = "auto"
   private active = true
   private connected = false
   private voiceSource = AudioInputSource.Glasses
@@ -110,8 +111,10 @@ export class LensRuntime {
       bridge,
       this.connection,
       (phase, requestId) => {
+        if (requestId && requestId !== this.activeRequest) return
         this.voicePhase = phase
         if (phase === "idle" && this.page.kind === "voice") {
+          this.activeRequest = null
           this.page = {
             kind: "session",
             offset: 0,
@@ -140,7 +143,7 @@ export class LensRuntime {
     this.nativeReady = true
     this.message = this.api.sessionToken
       ? "Connecting to backend"
-      : "Pair using the six-digit owner code"
+      : "Connect your own OKX demo account in phone setup"
     this.unsubscribe = this.bridge.onEvenHubEvent(event => {
       void this.input(event).catch(error =>
         this.fail(error instanceof Error ? error.message : "Input failed")
@@ -155,6 +158,7 @@ export class LensRuntime {
 
   private context() {
     return {
+      paired: !!this.api.sessionToken,
       state: this.state,
       venue: this.venue,
       connected: this.connected,
@@ -243,6 +247,21 @@ export class LensRuntime {
     this.message = "Paired; loading authenticated state"
     this.render()
   }
+  async connectOkx(credentials: OkxConnectionRequest): Promise<void> {
+    await Effect.runPromise(this.api.connectOkx(credentials))
+    this.adoptSession()
+  }
+
+  adoptSession(): void {
+    if (!this.api.sessionToken) return
+    this.state = null
+    this.stateSequence = -1
+    this.venue = "auto"
+    this.connection.disconnect()
+    this.connection.connect()
+    this.message = "Connected; loading your own OKX demo account"
+    this.render()
+  }
 
   async snapshot(): Promise<void> {
     const epoch = this.connectionEpoch
@@ -263,9 +282,6 @@ export class LensRuntime {
     this.stateSequence = state.seq
     this.serverClockOffset = state.serverAt - Date.now()
     this.state = state
-    if (!this.venue && state.venues.length) {
-      this.selectVenue(state.venues[0]!.venue)
-    }
     if (
       this.review?.pending && state.receipt?.review.id === this.review.review.id
     ) {
@@ -380,6 +396,16 @@ export class LensRuntime {
     this.activeRequest = null
     this.voicePhase = "idle"
     switch (response.kind) {
+      case "telegram_pairing":
+        this.newsPairing = { url: response.url, expiresAt: response.expiresAt }
+        this.open({
+          kind: "message",
+          title: "Link Telegram on phone",
+          text:
+            `${response.text}\nOpen the link in phone setup, then tap Start in Telegram. Linking does not enable delivery or personalization.`,
+          part: 0,
+        })
+        break
       case "proposal":
         this.openReview(response.review)
         break
@@ -431,7 +457,6 @@ export class LensRuntime {
     if (!text.trim() || text.length > 2000) {
       throw new Error("Enter a request of 1 to 2,000 characters")
     }
-    if (!this.venue) throw new Error("Select a registered venue first")
     await this.cancelVoice()
     const requestId = crypto.randomUUID()
     this.activeRequest = requestId
@@ -460,7 +485,7 @@ export class LensRuntime {
   }
 
   private open(page: Page): void {
-    if (this.page.kind !== "voice") this.stack.push(this.page)
+    this.stack = []
     this.page = page
   }
 
@@ -482,7 +507,6 @@ export class LensRuntime {
     if (this.review) {
       throw new Error("Voice cannot alter or authorize an open review")
     }
-    if (!this.venue) throw new Error("Select a venue before speech")
     if (this.voice.recording) {
       await this.voice.stop(false)
       return
@@ -505,7 +529,10 @@ export class LensRuntime {
     if (this.review) {
       throw new Error("Voice cannot alter or authorize an open review")
     }
-    if (!this.venue) throw new Error("Select a venue before speech")
+    if (this.voice.recording) {
+      await this.voice.stop(false)
+      return
+    }
     await this.cancelVoice()
     if (!this.active) {
       throw new Error("Plugin became inactive before microphone startup")
@@ -816,14 +843,12 @@ export class LensRuntime {
       await this.reject()
       return
     }
-    const previous = this.stack.pop()
-    if (previous) this.page = previous
-    else if (this.page.kind !== "session") {
-      this.page = { kind: "session", offset: 0 }
-    } else {
+    if (this.page.kind === "session") {
       await this.display.exitDialog()
       return
     }
+    this.stack = []
+    this.page = { kind: "session", offset: 0 }
     this.render()
   }
 
@@ -847,14 +872,17 @@ export class LensRuntime {
 
   async logout(): Promise<void> {
     await this.suspend()
-    this.api.clearSession(false)
-    this.state = null
-    this.review = null
-    this.stack = []
-    this.venue = ""
-    this.newsPairing = null
-    this.page = { kind: "session", offset: 0 }
-    this.resume()
+    try {
+      await Effect.runPromise(this.api.revokeSession())
+    } finally {
+      this.state = null
+      this.review = null
+      this.stack = []
+      this.venue = "auto"
+      this.newsPairing = null
+      this.page = { kind: "session", offset: 0 }
+      this.resume()
+    }
   }
 
   async dispose(): Promise<void> {

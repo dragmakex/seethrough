@@ -2,14 +2,14 @@
 
 **Clarity before every move.** This is the operator guide for the self-hosted backend. The public website is one informational page, not a trading dashboard. Daily operation happens on **Even G2 glasses** and in the separate **SeeThrough News** Telegram chat.
 
-The Even Realities App must host the SDK bridge on the phone. Its SeeThrough webview only pairs the device, shows connection/setup status, hands off Telegram pairing and forgets the session. It is not another trading frontend. All broker keys, model/search/Telegram credentials, transcription, policy and durable state remain on the server.
+The Even Realities App hosts the SDK bridge on the phone. Its setup webview connects each person's own OKX demo credentials over HTTPS, shows connection status, hands off Telegram linking and forgets the session. It is not a trading dashboard. Credential fields are transient and cleared after submission; credentials persist encrypted on the server, never in localStorage, URLs or analytics. Model/search/Telegram secrets, transcription, policy and durable state stay server-side.
 
 ## 1. Prerequisites
 
 - Ubuntu 24.04 LTS VPS, Docker Engine with Compose, a DNS name pointing to it, and inbound TCP 80/443. Restrict SSH. The included Gateway deployment selects **linux/arm64**; use an architecture-compatible host and actually reviewed images.
 - Bun **1.4.4** for source builds, the repository and its single `bun.lock`. Use `bun install --frozen-lockfile`; do not replace the lockfile.
-- An actual OKX **demo-issued** read/trade key, secret and passphrase for the supported `global-demo` profile.
-- A genuine funded/entitled **IBKR PAPER** account, supervised Gateway login/2FA and exact account binding. Neither a DU account prefix nor port 4002 proves PAPER mode.
+- Each user needs an actual OKX **demo-issued** read/trade key, secret and passphrase for `global-demo`; live keys/real-money trading are not supported. Bind keys to your backend's outbound IP where supported and never enable Withdraw.
+- Optional operator-only **IBKR PAPER** demonstration: genuine account, Gateway login/2FA and exact account binding. Personal OKX users never inherit its account or session. Neither a DU prefix nor port 4002 proves PAPER mode.
 - Your configured Swiss AI load-balancer endpoint, API key and one tool-capable model. A failed compatibility probe blocks model requests; there is no alternate-model fallback.
 - A private Speaches-compatible STT service and the exact installed transcription model.
 - Optional news: a BotFather-created private bot, numeric owner user ID, webhook secret, Brave Search key and an explicit source-host allowlist.
@@ -27,6 +27,7 @@ Create an owner-only directory outside the checkout, for example `/etc/headsup`,
 | `SWISSAI_BASE_URL`, `SWISSAI_API_KEY`, `SWISSAI_MODEL`                                             | One configured model provider.                                                                                                                                                                   |
 | `STT_BASE_URL=http://stt:8000/v1`, `STT_MODEL`, optional `STT_API_KEY`                             | Private transcription adapter. `localhost` in a container is that container, not the VPS.                                                                                                        |
 | `OKX_PROFILE=global-demo`, `OKX_API_KEY`, `OKX_API_SECRET`, `OKX_API_PASSPHRASE`                   | Demo-only broker authentication.                                                                                                                                                                 |
+| `PERSONAL_ACCOUNTS_KEY`, `PERSONAL_ACCOUNTS_LIMIT=100` | Persistent server-only 32-byte encryption key as 64 hex characters; cap personal accounts. Generate privately with `openssl rand -hex 32`. Never generate an ephemeral fallback or put it in a frontend variable. |
 | `IBKR_HOST=ib-gateway`, `IBKR_PORT=4004`, `IBKR_CLIENT_ID=17`, `IBKR_ACCOUNT`                      | Application-side binding to the private Gateway bridge. Never choose the first returned account automatically.                                                                                   |
 | `IBKR_PAPER_VERIFIED`, `IBKR_READ_WRITE_VERIFIED`                                                  | Leave false until a human verifies the real PAPER interface and Read-Only API is disabled. Then explicitly set true.                                                                             |
 | `NEWS_ENABLED=false`                                                                               | Leave the scheduler disabled until news setup and separate consent are verified.                                                                                                                 |
@@ -105,7 +106,9 @@ The image builds the G2 bundle first with the public backend origin, copies it i
 
 Only Caddy's 80/443 are public. App port 3000 is host-loopback for cron; STT and Gateway remain private. Do not publish extra broker/STT/telemetry ports.
 
-The app logs a **single-use, five-minute owner pairing code**. Enter it only in the SeeThrough setup webview inside the Even Realities App. Session credentials stay on that device, never in a URL. Use protected logs; do not publish pairing codes. After setup, account/research/voice/review/news operations belong on the glasses, not the website.
+The startup **single-use, five-minute operator pairing code** is for the operator demonstration only. Do not give it to public users. Personal users open setup and submit their own OKX demo key, secret and passphrase. The server verifies credentials with OKX before issuing a user-scoped session. On another device or after expiry, reconnect with the same credentials; no shared operator code is needed. Model, transcription, search and broker credentials for other users are never returned to the client.
+
+Personal accounts have separate broker runtimes, SQLite trading/review/history state and news profiles. HTTP and WebSocket requests are routed by an authenticated personal session, never by a user ID supplied in a request body. The account registry stores encrypted credentials under `DATA_DIR`; each user's durable state is separate from the operator database. Back up both registry/user databases and the encryption key separately. Losing the key prevents decrypting stored credentials; rotation needs an explicit migration, not replacement with a new random key. Missing encryption configuration disables personal enrollment with a setup error, never with plaintext storage or a shared-account fallback.
 
 ## 5. Install on Even G2
 
@@ -121,10 +124,21 @@ You need G2 glasses, the Even Realities phone app and developer/tester access. T
    bun run --bun evenhub qr --url 'https://your-actual-dns-name/g2/'
    ```
 
-3. In the phone app's **Even Hub** tab choose **Scan QR**. Pair with the server code in the setup webview.
-4. Use glasses temple/ring input: scroll/tap to choose pages, long-press/release for speech, then read every review page. NO is selected first; only deliberate YES plus tap can authorize the exact ticket.
+3. In the Even App's **Even Hub** tab choose **Scan QR**. In setup choose personal OKX connection and enter your own demo credentials. Use the separate operator-code flow only if you own the configured demonstration.
+4. The glasses home offers **Speak** and **Speak (phone mic)** only. Tap to start/stop or long-press/release; requests are bounded to eight seconds. No venue selection is required. Say the venue/instrument naturally; ambiguity asks for clarification. Read all review pages: NO is the default and a deliberate YES-selection tap authorizes the exact ticket. Spoken “yes, execute” cannot authorize a broker write.
 
 QR testing is not a permanent installation and does **not** establish locked-phone/background behavior. A localhost URL on your laptop is not reachable as localhost on the phone. For a local dev server, use its actual LAN address and configure the backend's exact origin/CORS settings. See [official Local Testing](https://hub.evenrealities.com/docs/test/local-testing).
+
+### Laptop simulator and daily voice flow
+
+From `apps/g2`, launch `bun run --bun evenhub-simulator https://YOUR_HOST/g2/ --automation-port 9898`, using the deployment's actual HTTPS host. No glasses or Bluetooth pairing is required. The simulator's setup webview signs the app into the backend using personal OKX credentials; its native preview stands in for the lenses. Allow the simulator to use the laptop microphone. The operator configures private STT and the Swiss AI model; missing microphone/model/STT access is an explicit failure, not a fake transcript.
+
+- Ask “Show a one-month BTC-USDT chart on OKX” or “What is the latest Bitcoin news?” Results are native, sourced views with Back to the speech home.
+- Ask “Draft a limit buy of BTC-USDT on OKX.” Missing quantity/price/contract terms require clarification. Proposals produce immutable, expiring, default-NO reviews; only a physical confirmation tap submits. Canceling an order also needs its own review.
+- Ask “Link my Telegram” or explicitly ask to subscribe. Open the generated link in setup and press Start in the bot. This external authorization cannot be bypassed by speech, and pairing alone never opts in. Return to the glasses and explicitly ask to subscribe.
+- Separately ask to personalize news from research if wanted. Only canonical asset/topic/evidence facts from consented activity are retained; previous raw audio or transcripts are not backfilled. Ask to mute, unsubscribe, reset, or stop research personalization by voice. Explicit interests and verified account identities constrain model relevance; exclusions and revocation take precedence.
+
+The public website explains these steps; it never hosts voice capture, account data or trading controls. Real hardware/BLE/background acceptance remains separate from simulator testing.
 
 ### Packaged Beta installation
 
@@ -147,7 +161,7 @@ News is independent from trading and disabled by default. Each private Telegram 
 
 1. Configure the actual bot token, username, webhook secret, Brave key and permitted source hosts. `TELEGRAM_OWNER_USER_ID` optionally binds the existing G2 owner's news to their private chat; it is not an allowlist for other subscribers. The webhook validates Telegram's secret header and accepts only matching private sender/chat identities.
 2. Register `https://your-actual-dns-name/v1/telegram/webhook` through Telegram's `setWebhook`, including the same `secret_token`. Keep the token-bearing Bot API URL and secret in a mode-0600 curl config/request file, not shell history, process arguments or public logs. Verify Telegram's actual response; deployment does not register it automatically. See [Telegram setWebhook](https://core.telegram.org/bots/api#setwebhook).
-3. For the existing G2 owner, open **News → Settings**, request bot pairing, and open the single-use link through setup. Only the configured owner may consume that challenge. Pairing is not subscription.
+3. From glasses, say “Link my Telegram.” Open the single-use link in the setup handoff and press Start. The challenge links only the authenticated personal account that requested it; an existing direct-bot feed is disabled when that same private chat becomes linked. The operator's legacy challenge remains restricted to its configured identity. Linking never enables delivery or research-history inference.
 4. Other users open the bot and send `/start`, then add genuine instruments with `/watch okx BTC-USDT` or `/watch ibkr <contract-id>`, and explicitly send `/subscribe`. `/unwatch <venue> <instrument-id>`, `/exclude <canonical-topic-id>`, `/reset`, `/mute 60` and `/unsubscribe` affect only the sender. These structured settings are not a chat reader or trading commands. New subscribers receive only watchlist-personalized cited news, never the owner's holdings, research history, sessions or broker access. The authenticated G2 owner keeps separate research-personalization consent and settings.
 5. Set `NEWS_ENABLED=true` only after provider/source setup and explicit subscription. Recreate the app with the protected env file.
 6. Create root-owned `/etc/headsup/news-curl.conf` (0600) with `header = "Authorization: Bearer ACTUAL_NEWS_CRON_TOKEN"`. Use the same secret as the app; never publish this file.

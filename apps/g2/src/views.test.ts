@@ -8,6 +8,7 @@ const context = (overrides: Partial<ViewContext> = {}): ViewContext => ({
   state: null,
   venue: "okx",
   connected: true,
+  paired: true,
   logo,
   now: 1_800_000_000_000,
   reviewPending: false,
@@ -276,9 +277,37 @@ test("news list marks unread stories for this device", () => {
   expect(read.frame.choices[1]).toBe("Issuer filing published")
 })
 
-test("session page offers the explicitly labeled phone microphone fallback", () => {
-  const view = nativeView({ kind: "session", offset: 0 }, context())
-  const index = view.frame.choices.findIndex(choice => choice.includes("phone"))
-  expect(index).toBeGreaterThanOrEqual(0)
-  expect(view.actions[index]!.kind).toBe("speakPhone")
+test("home has exactly two speech actions with no venue or account menu", () => {
+  for (const offset of [0, 3, 9]) {
+    const view = nativeView({ kind: "session", offset }, context({ venue: "" }))
+    expect(view.frame.choices).toEqual(["Speak", "Speak (phone mic)"])
+    expect(view.actions).toEqual([{ kind: "speak" }, { kind: "speakPhone" }])
+  }
+})
+
+test("unpaired glasses explain phone setup without dead speech controls", () => {
+  const view = nativeView(
+    { kind: "session", offset: 0 },
+    context({ paired: false }),
+  )
+  expect(view.frame.title).toBe("Phone setup required")
+  expect(view.frame.body).toContain("your own OKX demo account")
+  expect(view.frame.choices).toEqual(["Back"])
+})
+
+test("listening exposes stop and cancel while processing exposes only cancel", () => {
+  const listening = nativeView({
+    kind: "voice",
+    phase: "listening",
+    transcript: "",
+  }, context())
+  expect(listening.frame.choices).toEqual(["Stop", "Cancel"])
+  expect(listening.actions).toEqual([{ kind: "stopVoice" }, { kind: "back" }])
+  const thinking = nativeView({
+    kind: "voice",
+    phase: "thinking",
+    transcript: "Show news",
+  }, context())
+  expect(thinking.frame.choices).toEqual(["Cancel"])
+  expect(thinking.actions).toEqual([{ kind: "back" }])
 })

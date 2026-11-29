@@ -267,12 +267,6 @@ export function createEvents(
           return
         }
         if (control.type === "voice.start") {
-          if (!ws.data.venue) {
-            return yield* new PlatformError({
-              code: "REJECTED",
-              message: "Select a venue before speaking",
-            })
-          }
           yield* app.beginCapture(ws.data.sessionId, control.requestId)
           yield* ws.data.voice.start(control)
           ws.data.requestId = control.requestId
@@ -323,7 +317,7 @@ export function createEvents(
             })
             const result = yield* app.respond(ws.data.sessionId, {
               text,
-              venue: ws.data.venue!,
+              venue: ws.data.venue ?? "auto",
               requestId: control.requestId,
             })
             send(ws, { type: "result", requestId: control.requestId, result })

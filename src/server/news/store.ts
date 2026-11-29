@@ -131,7 +131,11 @@ export const DAY = 86_400_000
 export const HOLDINGS_FRESH_MS = 15 * 60_000
 
 /** This wrapper never opens or closes a connection. Transactions contain synchronous SQL only. */
-export function createNewsStore(db: Database, now: () => number, scope: string = subscriptionId): NewsStore {
+export function createNewsStore(
+  db: Database,
+  now: () => number,
+  scope: string = subscriptionId,
+): NewsStore {
   const all = <T>(sql: string, ...params: SQLQueryBindings[]) =>
     db.query<T, SQLQueryBindings[]>(sql).all(...params)
   const get = <T>(sql: string, ...params: SQLQueryBindings[]) =>
@@ -300,7 +304,11 @@ export function createNewsStore(db: Database, now: () => number, scope: string =
         scope,
         Math.floor((now() - 7 * DAY) / 60_000),
       )
-      run("DELETE FROM news_evidence WHERE subscription_id=? AND expires_at<=?", scope, now())
+      run(
+        "DELETE FROM news_evidence WHERE subscription_id=? AND expires_at<=?",
+        scope,
+        now(),
+      )
       run(
         "DELETE FROM news_deliveries WHERE subscription_id=? AND updated_at<? AND status IN ('sent','rejected')",
         scope,

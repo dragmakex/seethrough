@@ -223,6 +223,20 @@
 .landing-footer p {
   margin: 0;
 }
+.landing-examples {
+  margin: 24px 0;
+  display: grid;
+  gap: 20px;
+}
+.landing-examples dt {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.landing-examples dd {
+  margin: 0;
+  color: var(--st-ink-secondary);
+  line-height: 1.6;
+}
 @media (max-width: 640px) {
   .landing-header {
     flex-wrap: wrap;

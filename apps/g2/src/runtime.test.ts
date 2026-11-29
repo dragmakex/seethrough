@@ -2,10 +2,12 @@ import { AudioInputSource } from "@evenrealities/even_hub_sdk"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import * as Effect from "effect/Effect"
 import type {
+  AssistantResponse,
   PlatformState,
   Review,
 } from "../../../packages/contracts/src/platform"
 import { type CompanionStatus, LensRuntime } from "./runtime"
+import type { Page } from "./views"
 
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
 beforeAll(() => {
@@ -94,6 +96,9 @@ function runtime(state: PlatformState = baseState) {
 }
 type LensInternals = {
   applyState: (state: PlatformState) => void
+  speak: () => Promise<void>
+  back: () => Promise<void>
+  response: (response: AssistantResponse, requestId: string) => void
   speakPhone: () => Promise<void>
   state: PlatformState | null
   stateSequence: number
@@ -214,7 +219,6 @@ test("phone fallback capture is explicit and labeled, never glasses audio", asyn
   const { instance } = runtime()
   inner(instance).nativeReady = true
   inner(instance).applyState(baseState)
-  instance.selectVenue("okx")
   const controls: unknown[] = []
   // Stub only the transport edges; the real voice lifecycle and its phase labeling run.
   inner(instance).voice.bridge = { audioControl: async () => true }
@@ -237,6 +241,87 @@ test("phone fallback capture is explicit and labeled, never glasses audio", asyn
     format: "s16le",
   })
   expect(inner(instance).page.kind).toBe("voice")
-  expect(inner(instance).page.microphone).toBe("Phone fallback")
-  await inner(instance).voice.stop(false)
+  const listening = inner(instance).page
+  if (listening.kind !== "voice") throw new Error("Expected listening view")
+  expect(listening.microphone).toBe("Phone fallback")
+  await inner(instance).speakPhone()
+  expect(inner(instance).voice.recording).toBe(false)
+  expect(controls).toContainEqual(
+    expect.objectContaining({ type: "voice.cancel" }),
+  )
+})
+
+test("speech starts without selecting a venue or choosing the first venue", async () => {
+  const { instance, statuses } = runtime()
+  const controls: unknown[] = []
+  inner(instance).nativeReady = true
+  inner(instance).applyState(baseState)
+  expect(statuses.at(-1)?.venue).toBe("auto")
+  inner(instance).voice.bridge = { audioControl: async () => true }
+  inner(instance).voice.connection = {
+    ready: true,
+    control: message => controls.push(message),
+    pcm: () => {},
+    selectVenue: () => {},
+    connect: () => {},
+    disconnect: () => {},
+  }
+  await inner(instance).speak()
+  expect(inner(instance).voice.recording).toBe(true)
+  await inner(instance).speak()
+  expect(inner(instance).voice.recording).toBe(false)
+  expect(controls).toContainEqual(
+    expect.objectContaining({ type: "voice.start" }),
+  )
+})
+
+test("Telegram pairing hands the true URL to phone setup and native results return home", async () => {
+  const { instance, statuses } = runtime()
+  inner(instance).activeRequest = "pair-request"
+  const url = "https://t.me/SeeThroughBot?start=private_pair"
+  inner(instance).response({
+    kind: "telegram_pairing",
+    url,
+    expiresAt: Date.now() + 60_000,
+    text: "Link Telegram",
+  }, "pair-request")
+  expect(statuses.at(-1)?.newsPairing?.url).toBe(url)
+  expect(inner(instance).page).toMatchObject({
+    kind: "message",
+    title: "Link Telegram on phone",
+  })
+  const pairing = inner(instance).page
+  if (pairing.kind !== "message") throw new Error("Expected phone handoff")
+  expect(pairing.text).toContain("tap Start")
+  expect(pairing.text).not.toContain(url)
+  await inner(instance).back()
+  expect(inner(instance).page).toEqual({ kind: "session", offset: 0 })
+})
+
+test("stale responses and spoken yes cannot displace an immutable default-NO review", () => {
+  const { instance } = runtime()
+  inner(instance).activeRequest = "latest"
+  inner(instance).response({ kind: "text", text: "stale" }, "older")
+  expect(inner(instance).activeRequest).toBe("latest")
+  expect(inner(instance).page.kind).toBe("session")
+  inner(instance).applyState({ ...baseState, review })
+  inner(instance).response({ kind: "proposal", review }, "latest")
+  expect(inner(instance).review?.selectedYes).toBe(false)
+  inner(instance).activeRequest = "voice-yes"
+  inner(instance).response({ kind: "text", text: "yes" }, "voice-yes")
+  expect(inner(instance).page.kind).toBe("review")
+  expect(inner(instance).review?.selectedYes).toBe(false)
+})
+
+test("adopting a browser-connected account reconnects events without another credential submission", () => {
+  const { instance, statuses } = runtime()
+  const operations: string[] = []
+  inner(instance).connection.disconnect = () => operations.push("disconnect")
+  inner(instance).connection.connect = () => operations.push("connect")
+  inner(instance).applyState(baseState)
+  instance.adoptSession()
+  expect(operations).toEqual(["disconnect", "connect"])
+  expect(inner(instance).state).toBeNull()
+  expect(statuses.at(-1)?.paired).toBe(true)
+  expect(statuses.at(-1)?.venue).toBe("auto")
 })

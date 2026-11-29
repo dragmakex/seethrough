@@ -3,7 +3,7 @@
 **Clarity before every move.** Research and deliberately reviewed paper/demo trading on Even G2 glasses, with a separate **SeeThrough News** Telegram subscription.
 
 - **Website:** one brand-kit page explaining features and installation. No browser login, dashboard or trading controls.
-- **Glasses:** account/PnL/positions/orders, exact instruments and options, grounded research/charts, bounded speech, alerts, default-NO reviews and actual receipts.
+- **Glasses:** Speak or Speak (phone mic), then a grounded chart, research/news view or default-NO tap-confirmed order review. No manual venue/research menu.
 - **Telegram:** multiple private subscribers, each with their own watchlist, personalized cited news, inbox and delivery controls. Explicit opt-in; never trading authority, shared portfolio access or a general chat reader.
 - **Backend:** Bun + Effect 4, private STT, one configured Swiss AI model, IBKR PAPER/OKX demo connectors, SQLite policy/approvals/profile/inbox/outbox.
 
@@ -11,7 +11,7 @@
 
 Use the single **[backend and G2 installation guide](public/BACKEND_SETUP.md)**. It covers protected server configuration, Ubuntu/Docker deployment, private Gateway/STT, SDK packaging/Beta installation, device pairing and optional Telegram news. A deployed server also serves it at `/BACKEND_SETUP.md`.
 
-The required Even App phone webview is initial pairing/status only, not another product frontend. Daily operations remain on glasses; Telegram remains informational news. Broker/model/search/Telegram secrets never enter the website or glasses bundle.
+The Even App webview is setup/status only: enter your own OKX demo API credentials once over HTTPS, then operate by voice on glasses. Credentials are validated and encrypted server-side; personal accounts never inherit the operator-only IBKR paper demonstration. Telegram linking uses one phone handoff/Start; subscription and research personalization require separate explicit consent. No raw audio or hidden account analytics are retained for personalization. Model/search/bot secrets never enter the public website or compiled glasses bundle.
 
 For website development, install the pinned Bun dependencies with `bun install --frozen-lockfile` and run `bun run dev`. The built `bun run build` / `bun run start` entry owns the actual backend and authenticated voice WebSocket. Follow the guide to build/host `/g2/` or package an `.ehpk`; a normal browser cannot emulate the native glasses bridge.
 
