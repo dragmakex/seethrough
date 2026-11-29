@@ -579,7 +579,22 @@ export class LensRuntime {
 
   private async input(event: EvenHubEvent): Promise<void> {
     const input = routeInput(event)
-    if (!input) return
+    if (!input) {
+      console.debug("SeeThrough ignored native event", Object.keys(event))
+      return
+    }
+    if (input.kind !== "audio") {
+      console.debug("SeeThrough native input", JSON.stringify({
+        kind: input.kind,
+        active: this.active,
+        nativeReady: this.nativeReady,
+        frameReady: this.view !== null &&
+          this.display.renderedKey === this.view.frame.key,
+        phase: this.voicePhase,
+        recording: this.voice.recording,
+        review: this.review !== null,
+      }))
+    }
     if (input.kind === "audio") {
       this.voice.frame(input.pcm, input.source)
       return
