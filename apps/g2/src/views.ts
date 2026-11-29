@@ -109,6 +109,7 @@ export interface ViewContext {
   readonly state: PlatformState | null
   readonly venue: string
   readonly connected: boolean
+  readonly paired: boolean
   readonly logo: Raster
   readonly now: number
   readonly reviewPending: boolean
@@ -266,97 +267,25 @@ export function nativeView(page: Page, context: ViewContext): NativeView {
 
   switch (page.kind) {
     case "session": {
-      const account = state?.accounts.find(item => item.venue === context.venue)
-      const readiness = state?.readiness.find(item =>
-        item.venue === context.venue
-      )
-      const body = account
-        ? `${account.venue} ${account.environment.toUpperCase()}\nEquity ${
-          account.equity
-            ? `${account.equity.amount} ${account.equity.currency}`
-            : "unavailable"
-        }\nPnL ${
-          account.dayPnl
-            ? `${account.dayPnl.amount} ${account.dayPnl.currency}`
-            : "unavailable"
-        }\n${
-          readiness?.ready
-            ? "Ready"
-            : short(readiness?.reason ?? "Not ready", 40)
-        }; ${context.connected ? "connected" : "offline"}`
-        : state
-        ? `${context.venue || "No venue configured"}\n${
-          readiness?.reason
-            ?? "Account snapshot unavailable; check provider setup"
-        }\n${context.connected ? "Connected" : "Offline"}`
-        : "Pair in Even App setup.\nClarity before every move."
-      const entries: [string, Action][] = [
-        ["Speak", { kind: "speak" }],
-        ["Speak (phone mic)", { kind: "speakPhone" }],
-        ["Positions", { kind: "positions" }],
-        ["Orders", { kind: "orders" }],
-        ["Research", { kind: "research" }],
-        ["News", { kind: "news" }],
-        ["Alerts", { kind: "alerts" }],
-        ...(state?.venues.map(item =>
-          [item.label, { kind: "venue", venue: item.venue }] as [string, Action]
-        ) ?? []),
-      ]
-      if (account) {
-        entries.splice(1, 0, ["Account details", {
-          kind: "page",
-          page: {
-            kind: "message",
-            title: "Account snapshot",
-            text: [
-              `${account.venue} ${account.environment.toUpperCase()} account …${
-                account.accountId.slice(-4)
-              }`,
-              `Equity ${
-                account.equity
-                  ? `${account.equity.amount} ${account.equity.currency}`
-                  : "unavailable"
-              }`,
-              `Day PnL ${
-                account.dayPnl
-                  ? `${account.dayPnl.amount} ${account.dayPnl.currency}`
-                  : "unavailable"
-              }`,
-              `Available ${
-                account
-                    .available
-                    .length
-                  ? account
-                    .available
-                    .map(money => `${money.amount} ${money.currency}`)
-                    .join("; ")
-                  : "unavailable"
-              }`,
-              `Received ${timestamp(account.receivedAt)}`,
-              `${
-                readiness?.ready
-                  ? "Ready"
-                  : readiness?.reason ?? "Not ready"
-              }; unlike currencies are not summed.`,
-            ]
-              .join("\n"),
-            part: 0,
-          },
-        }])
+      if (context.paired === false) {
+        return make(
+          "Phone setup required",
+          "Open SeeThrough setup in the Even App on your phone. Connect your own OKX demo account, then return to G2.",
+          ["Back"],
+          [{ kind: "back" }],
+          context.logo,
+          true,
+        )
       }
-      const visible = entries.slice(page.offset, page.offset + 3)
-      visible.push([page.offset + 3 < entries.length ? "More" : "First", {
-        kind: "page",
-        page: {
-          kind: "session",
-          offset: page.offset + 3 < entries.length ? page.offset + 3 : 0,
-        },
-      }])
       return make(
         "SeeThrough",
-        short(body, 140),
-        visible.map(([label]) => short(label, 24)),
-        visible.map(([, action]) => action),
+        state
+          ? `${
+            context.connected ? "Connected" : "Offline"
+          }. Ask about accounts, orders, research, charts or news. Speech never confirms a trade.`
+          : "Connect your own OKX demo account in phone setup.\nClarity before every move.",
+        ["Speak", "Speak (phone mic)"],
+        [{ kind: "speak" }, { kind: "speakPhone" }],
         context.logo,
         true,
       )
@@ -757,8 +686,10 @@ export function nativeView(page: Page, context: ViewContext): NativeView {
             } microphone. Release to finish; tap Stop as fallback.`,
           145,
         ),
-        [page.phase === "thinking" ? "Cancel" : "Stop"],
-        [{ kind: "stopVoice" }],
+        page.phase === "thinking" ? ["Cancel"] : ["Stop", "Cancel"],
+        page.phase === "thinking"
+          ? [{ kind: "back" }]
+          : [{ kind: "stopVoice" }, { kind: "back" }],
       )
   }
 }

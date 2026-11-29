@@ -14,6 +14,7 @@ import {
   Text,
 } from "../../packages/contracts/src/broker"
 import { PlatformError } from "../../packages/contracts/src/errors"
+import { NewsVoiceAction } from "../../packages/contracts/src/news-profile"
 import type {
   Alert,
   AssistantResponse,
@@ -33,6 +34,7 @@ import {
 import { NewsItem } from "../../packages/contracts/src/telegram"
 import { encodeJson, parseJson } from "./json"
 import type { ModelClient, ModelMessage, ModelTool } from "./model"
+import { newsVoiceConsentQuestion } from "./news/service"
 
 const strict = { onExcessProperty: "error" } as const
 const decode = <A>(schema: Schema.Decoder<A, never>, input: unknown): A =>
@@ -348,6 +350,11 @@ export interface ResearchDependencies {
     readonly NewsItem[],
     { readonly code: string; readonly message: string }
   >
+  readonly manageNews?: (
+    sessionId: string,
+    action: NewsVoiceAction,
+    utterance: string,
+  ) => Effect.Effect<AssistantResponse, PlatformError>
   readonly now?: () => number
 }
 const VenueArgs = Schema.Struct({ venue: Text })
@@ -376,6 +383,24 @@ const string = { type: "string" }
 const ref = object({ venue: string, id: string })
 const tools: readonly ModelTool[] = Object
   .entries({
+    select_venue: object({ venue: string }),
+    manage_news: object({
+      action: {
+        enum: [
+          "pair",
+          "subscribe",
+          "unsubscribe",
+          "watch",
+          "unwatch",
+          "mute",
+          "reset",
+          "research_on",
+          "research_off",
+        ],
+      },
+      instruments: { type: "array", items: ref, maxItems: 20 },
+      minutes: { type: ["integer", "null"], minimum: 1, maximum: 43200 },
+    }),
     get_account: object({ venue: string }),
     get_positions: object({ venue: string }),
     get_orders: object({ venue: string }),
@@ -744,181 +769,369 @@ const runTool = (
 
 export function createResearch(deps: ResearchDependencies) {
   const now = deps.now ?? Date.now
+  // Clarification is ephemeral, bounded, and never written to the research/news stores.
+  const pending = new Map<string, {
+    expiresAt: number
+    venue: string | null
+    text: string
+    question: string
+    candidates: readonly InstrumentRef[]
+  }>()
+  const active = new Set<string>()
+  const remember = (
+    sessionId: string,
+    venue: string | null,
+    text: string,
+    question: string,
+    candidates: readonly InstrumentRef[],
+  ) => {
+    if (pending.size >= 64) pending.delete(pending.keys().next().value!)
+    pending.set(sessionId, {
+      expiresAt: now() + 120_000,
+      venue,
+      text: text.slice(0, 4000),
+      question,
+      candidates,
+    })
+  }
   return {
     respond: (
       sessionId: string,
       input: ResearchRequest,
     ): Effect.Effect<AssistantResponse, PlatformError> =>
       Effect
-        .gen(function*() {
-          const request = yield* Effect.try({
-            try: () => decode(ResearchRequest, input),
-            catch: () =>
-              toolError("REQUEST_SCHEMA", "Invalid research request"),
-          })
-          let resultIndex = 0
-          const resultPrefix = yield* Random.nextUUIDv4
-          const registry = new ToolResultRegistry(
-            sessionId,
-            request.requestId,
-            () => `${resultPrefix}-${++resultIndex}`,
-          )
-          const broker = deps.brokers.get(request.venue)
-          if (!broker) {
-            return yield* Effect.fail(
-              toolError("UNSUPPORTED", "Selected venue is unavailable"),
+        .suspend(() => {
+          if (active.has(sessionId)) {
+            return Effect.fail(
+              toolError(
+                "RESEARCH_BUSY",
+                "Finish the active request before speaking again",
+              ),
             )
           }
-          const messages: ModelMessage[] = [{
-            role: "system",
-            content:
-              `${deps.runtimePrompt}\nSelected venue: ${request.venue}. All tools must use that venue. Resolve exact instrument IDs with search/holdings before quote/history/actions. Multiple search candidates require a question, never a guessed listing. Use present for every factual market/account response. Summary resultIds and sourceIds reference this turn only; no invented text/numerical props. Default history range 1m/interval 1d. Final nonfinancial replies must be strict JSON {"kind":"text","text":"..."}; unresolved scope strict JSON {"kind":"question","text":"..."}. Return tools or typed JSON only.`,
-          }, { role: "user", content: request.text }]
-          let calls = 0
-          const callIds = new Set<string>()
-          for (let round = 0; round < 4; round++) {
-            const reply = yield* deps.model.complete(messages, tools)
-            if (!reply.tool_calls.length) {
-              const final = yield* Effect.try({
-                try: () => decode(Final, parseJson(reply.content ?? "")),
+          active.add(sessionId)
+          return Effect
+            .gen(function*() {
+              let request = yield* Effect.try({
+                try: () => decode(ResearchRequest, input),
                 catch: () =>
-                  toolError(
-                    "MODEL_SCHEMA",
-                    "Expected a grounded presentation or typed clarification",
-                  ),
+                  toolError("REQUEST_SCHEMA", "Invalid research request"),
               })
-              return final
-            }
-            if (calls + reply.tool_calls.length > 8) {
-              return yield* Effect.fail(
-                toolError("TOOL_LIMIT", "Assistant exceeded eight tool calls"),
+              for (const [id, context] of pending) {
+                if (context.expiresAt <= now()) pending.delete(id)
+              }
+              const previous = pending.get(sessionId)
+              pending.delete(sessionId)
+              const explicit = [
+                ...new Set([
+                  ...[...deps.brokers.keys()].filter(venue =>
+                    request.text.toLowerCase().split(/[^a-z0-9_-]+/).includes(
+                      venue.toLowerCase(),
+                    )
+                  ),
+                  ...(/\bokx\b/i.test(request.text) ? ["okx"] : []),
+                ]),
+              ]
+              const question = (
+                text: string,
+                candidates: readonly InstrumentRef[] = [],
+              ): AssistantResponse => {
+                remember(
+                  sessionId,
+                  request.venue === "auto"
+                    ? null
+                    : request.venue,
+                  previous?.text ?? request.text,
+                  text,
+                  candidates,
+                )
+                return { kind: "question", text }
+              }
+              if (
+                previous
+                && previous
+                    .candidates
+                    .length > 1
+                && /^(?:yes|yeah|yep|sure|ok|okay|that one)[.!?\s]*$/i.test(
+                  request.text,
+                )
+              ) {
+                return question(previous.question, previous.candidates)
+              }
+              if (request.venue === "auto") {
+                if (explicit.length > 1) {
+                  return question("Which venue should I use for this request?")
+                }
+                if (explicit.length === 1) {
+                  if (!deps.brokers.has(explicit[0]!)) {
+                    return question(
+                      `${
+                        explicit[0]
+                      } is not available for this account. Which configured venue should I use?`,
+                    )
+                  }
+                  request = { ...request, venue: explicit[0]! }
+                } else if (
+                  previous?.venue && deps.brokers.has(previous.venue)
+                ) {
+                  request = { ...request, venue: previous.venue }
+                }
+              }
+              let resultIndex = 0
+              const resultPrefix = yield* Random.nextUUIDv4
+              const registry = new ToolResultRegistry(
+                sessionId,
+                request.requestId,
+                () => `${resultPrefix}-${++resultIndex}`,
               )
-            }
-            // A terminating call cannot be combined with reads or another state-changing action.
-            const terminal = reply.tool_calls.filter(c =>
-              ["present", "propose_action", "set_alert"].includes(
-                c.function.name,
-              )
-            )
-            if (terminal.length && reply.tool_calls.length !== 1) {
-              return yield* Effect.fail(
-                toolError(
-                  "MODEL_SCHEMA",
-                  "Final/action tools must be called alone",
-                ),
-              )
-            }
-            messages.push({
-              role: "assistant",
-              content: reply.content,
-              tool_calls: reply.tool_calls,
-            })
-            for (const call of reply.tool_calls) {
-              calls++
-              if (callIds.has(call.id)) {
+              let broker = deps.brokers.get(request.venue)
+              if (request.venue !== "auto" && !broker) {
                 return yield* Effect.fail(
-                  toolError("MODEL_SCHEMA", "Duplicate tool call identifier"),
+                  toolError("UNSUPPORTED", "Selected venue is unavailable"),
                 )
               }
-              callIds.add(call.id)
-              const args: unknown = yield* Effect.try({
-                try: () => parseJson(call.function.arguments),
-                catch: () => toolError("MODEL_SCHEMA", "Malformed tool JSON"),
-              })
-              const name = call.function.name
-              if (name === "present") {
-                const presentation = yield* Effect.try({
-                  try: () => registry.hydrate(args),
-                  catch: e =>
-                    Schema.is(PlatformError)(e)
-                      ? e
-                      : toolError(
-                        "PROVENANCE",
-                        "Invalid presentation selection",
+              const messages: ModelMessage[] = [{
+                role: "system",
+                content: `${deps.runtimePrompt}\nPermitted venues: ${
+                  [...deps.brokers.keys()].join(", ") || "none"
+                }. Selected venue: ${request.venue}. For auto scope call select_venue with a real permitted venue only when the utterance unambiguously identifies it (including its asset class); otherwise ask a concise venue question. Never infer a venue merely because it is configured. All reads/actions must use the bound venue. Resolve exact instrument IDs with search/holdings before quote/history/actions/watchlist changes. Multiple candidates require a question, never a guessed listing. Use present for every factual market/account response. Summary resultIds and sourceIds reference this turn only; no invented text/numerical props. Default history range 1m/interval 1d. manage_news is a lone terminal call with the exact canonical action; subscriptions use legitimate holdings/watchlist only, and research personalization needs separately explicit spoken consent. A yes followup may clarify a question but NEVER confirms, submits, cancels, or executes a trade review. propose_action only creates a default-NO review requiring a deliberate physical confirmation. Never call confirm/submit/cancel. Final nonfinancial replies must be strict JSON {"kind":"text","text":"..."}; unresolved scope strict JSON {"kind":"question","text":"..."}. Return tools or typed JSON only.`,
+              }]
+              if (previous) {
+                messages.push({ role: "user", content: previous.text }, {
+                  role: "assistant",
+                  content: encodeJson({
+                    kind: "question",
+                    text: previous.question,
+                  }),
+                })
+              }
+              messages.push({ role: "user", content: request.text })
+              let calls = 0
+              const callIds = new Set<string>()
+              for (let round = 0; round < 4; round++) {
+                const reply = yield* deps.model.complete(messages, tools)
+                if (!reply.tool_calls.length) {
+                  const final = yield* Effect.try({
+                    try: () => decode(Final, parseJson(reply.content ?? "")),
+                    catch: () =>
+                      toolError(
+                        "MODEL_SCHEMA",
+                        "Expected a grounded presentation or typed clarification",
                       ),
-                })
-                return { kind: "presentation", presentation } as const
-              }
-              if (name === "propose_action") {
-                const intent = yield* Effect.try({
-                  try: () =>
-                    decode(Schema.Struct({ intent: Intent }), args).intent,
-                  catch: () =>
-                    toolError("MODEL_SCHEMA", "Invalid action intent"),
-                })
-                if (
-                  intent.instrument.venue !== request.venue
-                  || !registry.instruments().some(r =>
-                    r.id === intent.instrument.id && r
-                        .venue === intent.instrument.venue
-                  )
-                ) {
+                  })
+                  if (final.kind === "question") return question(final.text)
+                  return final
+                }
+                if (calls + reply.tool_calls.length > 8) {
                   return yield* Effect.fail(
                     toolError(
-                      "PROVENANCE",
-                      "Resolve the exact action instrument first",
+                      "TOOL_LIMIT",
+                      "Assistant exceeded eight tool calls",
                     ),
                   )
                 }
-                const review = yield* deps.propose(sessionId, intent)
-                return { kind: "proposal", review } as const
-              }
-              if (name === "set_alert") {
-                const alert = yield* Effect.try({
-                  try: () => decode(AlertArgs, args),
-                  catch: () => toolError("MODEL_SCHEMA", "Invalid alert"),
-                })
-                if (
-                  alert.instrument.venue !== request.venue
-                  || !registry.instruments().some(r =>
-                    r.id === alert.instrument.id && r
-                        .venue === alert.instrument.venue
-                  )
-                ) {
+                // A terminating call cannot be combined with reads or another state-changing action.
+                const terminal = reply.tool_calls.filter(c =>
+                  ["present", "propose_action", "set_alert", "manage_news"]
+                    .includes(
+                      c.function.name,
+                    )
+                )
+                if (terminal.length && reply.tool_calls.length !== 1) {
                   return yield* Effect.fail(
                     toolError(
-                      "PROVENANCE",
-                      "Resolve the alert instrument first",
+                      "MODEL_SCHEMA",
+                      "Final/action tools must be called alone",
                     ),
                   )
                 }
-                yield* deps.setAlert(sessionId, alert)
-                return { kind: "text", text: "Price alert saved." } as const
+                messages.push({
+                  role: "assistant",
+                  content: reply.content,
+                  tool_calls: reply.tool_calls,
+                })
+                for (const call of reply.tool_calls) {
+                  calls++
+                  if (callIds.has(call.id)) {
+                    return yield* Effect.fail(
+                      toolError(
+                        "MODEL_SCHEMA",
+                        "Duplicate tool call identifier",
+                      ),
+                    )
+                  }
+                  callIds.add(call.id)
+                  const args: unknown = yield* Effect.try({
+                    try: () => parseJson(call.function.arguments),
+                    catch: () =>
+                      toolError("MODEL_SCHEMA", "Malformed tool JSON"),
+                  })
+                  const name = call.function.name
+                  if (name === "select_venue") {
+                    const selected = yield* Effect.try({
+                      try: () => decode(VenueArgs, args).venue,
+                      catch: () =>
+                        toolError("MODEL_SCHEMA", "Invalid venue selection"),
+                    })
+                    if (
+                      !deps.brokers.has(selected)
+                      || (request.venue !== "auto" && request
+                            .venue !== selected)
+                    ) {
+                      return question(
+                        "Which configured venue should I use for this request?",
+                      )
+                    }
+                    request = { ...request, venue: selected }
+                    broker = deps.brokers.get(selected)
+                    messages.push({
+                      role: "tool",
+                      tool_call_id: call.id,
+                      content: encodeJson({ venue: selected }),
+                    })
+                    continue
+                  }
+                  if (name === "manage_news") {
+                    const action = yield* Effect.try({
+                      try: () => decode(NewsVoiceAction, args),
+                      catch: () =>
+                        toolError("MODEL_SCHEMA", "Invalid news action"),
+                    })
+                    const consentQuestion = newsVoiceConsentQuestion(
+                      action,
+                      request.text,
+                    )
+                    if (consentQuestion) return question(consentQuestion)
+                    if (
+                      action.instruments.some(ref =>
+                        !registry.instruments().some(known =>
+                          known.venue === ref.venue && known.id === ref.id
+                        )
+                      )
+                    ) {
+                      return yield* Effect.fail(
+                        toolError(
+                          "PROVENANCE",
+                          "Resolve the exact watched instruments first",
+                        ),
+                      )
+                    }
+                    if (!deps.manageNews) {
+                      return yield* Effect.fail(
+                        toolError(
+                          "UNSUPPORTED",
+                          "News management is not configured",
+                        ),
+                      )
+                    }
+                    return yield* deps.manageNews(
+                      sessionId,
+                      action,
+                      request.text,
+                    )
+                  }
+                  if (name === "present") {
+                    const presentation = yield* Effect.try({
+                      try: () => registry.hydrate(args),
+                      catch: e =>
+                        Schema.is(PlatformError)(e)
+                          ? e
+                          : toolError(
+                            "PROVENANCE",
+                            "Invalid presentation selection",
+                          ),
+                    })
+                    return { kind: "presentation", presentation } as const
+                  }
+                  if (name === "propose_action") {
+                    const intent = yield* Effect.try({
+                      try: () =>
+                        decode(Schema.Struct({ intent: Intent }), args).intent,
+                      catch: () =>
+                        toolError("MODEL_SCHEMA", "Invalid action intent"),
+                    })
+                    if (
+                      intent.instrument.venue !== request.venue
+                      || !registry.instruments().some(r =>
+                        r.id === intent.instrument.id && r
+                            .venue === intent.instrument.venue
+                      )
+                    ) {
+                      return yield* Effect.fail(
+                        toolError(
+                          "PROVENANCE",
+                          "Resolve the exact action instrument first",
+                        ),
+                      )
+                    }
+                    const review = yield* deps.propose(sessionId, intent)
+                    return { kind: "proposal", review } as const
+                  }
+                  if (name === "set_alert") {
+                    const alert = yield* Effect.try({
+                      try: () => decode(AlertArgs, args),
+                      catch: () => toolError("MODEL_SCHEMA", "Invalid alert"),
+                    })
+                    if (
+                      alert.instrument.venue !== request.venue
+                      || !registry.instruments().some(r =>
+                        r.id === alert.instrument.id && r
+                            .venue === alert.instrument.venue
+                      )
+                    ) {
+                      return yield* Effect.fail(
+                        toolError(
+                          "PROVENANCE",
+                          "Resolve the alert instrument first",
+                        ),
+                      )
+                    }
+                    yield* deps.setAlert(sessionId, alert)
+                    return { kind: "text", text: "Price alert saved." } as const
+                  }
+                  if (!broker || request.venue === "auto") {
+                    return question(
+                      "Which configured venue should I use for this request?",
+                    )
+                  }
+                  const result = yield* runTool(
+                    deps,
+                    registry,
+                    request,
+                    broker,
+                    name,
+                    args,
+                    now,
+                  )
+                  if (
+                    result.kind === "instruments" && result.data.length > 1
+                  ) {
+                    return question(
+                      `Which exact listing or contract do you mean? ${
+                        result
+                          .data
+                          .slice(0, 3)
+                          .map(i => `${i.symbol} (${i.venue}:${i.id})`)
+                          .join(", ")
+                      }`
+                        .slice(0, 600),
+                      result.instruments,
+                    )
+                  }
+                  messages.push({
+                    role: "tool",
+                    tool_call_id: call.id,
+                    content: encodeJson(result),
+                  })
+                }
               }
-              const result = yield* runTool(
-                deps,
-                registry,
-                request,
-                broker,
-                name,
-                args,
-                now,
+              return yield* Effect.fail(
+                toolError("TOOL_LIMIT", "Assistant exceeded four tool rounds"),
               )
-              if (
-                result.kind === "instruments" && result.data.length > 1
-              ) {
-                return {
-                  kind: "question",
-                  text: `Which exact listing or contract do you mean? ${
-                    result
-                      .data
-                      .slice(0, 3)
-                      .map(i => `${i.symbol} (${i.venue}:${i.id})`)
-                      .join(", ")
-                  }`
-                    .slice(0, 600),
-                } as const
-              }
-              messages.push({
-                role: "tool",
-                tool_call_id: call.id,
-                content: encodeJson(result),
-              })
-            }
-          }
-          return yield* Effect.fail(
-            toolError("TOOL_LIMIT", "Assistant exceeded four tool rounds"),
-          )
+            })
+            .pipe(Effect.ensuring(Effect.sync(() => {
+              active.delete(sessionId)
+            })))
         })
         .pipe(
           Effect.timeout("20 seconds"),

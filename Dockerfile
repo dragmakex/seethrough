@@ -1,4 +1,4 @@
-# One Bun/Nitro app; STT and IB Gateway remain separate private services.
+# One Bun/Nitro app; STT remains a separate private service.
 FROM oven/bun:1.4.4 AS builder
 WORKDIR /app
 COPY . .

@@ -47,7 +47,7 @@ All tokens are exported in [`tokens.css`](./tokens.css) with matching Apple Dark
 ## 3. Typography
 
 - **Display & UI:** `SF Pro Display` / `SF Pro Text` (`-apple-system, BlinkMacSystemFont, sans-serif`)
-- **Technical & Metadata:** `SF Mono` (`ui-monospace, Menlo, monospace`) for venue tags (`IBKR PAPER`, `OKX DEMO`), order IDs, and hex values.
+- **Technical & Metadata:** `SF Mono` (`ui-monospace, Menlo, monospace`) for venue tags (`OKX DEMO`), order IDs, and hex values.
 - **Financial Numerals:** Always enforce `font-variant-numeric: tabular-nums` on prices, PnL, strikes, quantities, and timestamps so live updates never jitter horizontally.
 
 ## 4. Product & Hardware Adaptation

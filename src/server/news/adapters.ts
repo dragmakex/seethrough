@@ -19,6 +19,8 @@ export interface NewsConfig {
   telegramWebhookSecret: string
   telegramOwnerId: string
   telegramBotUsername: string
+  personalAccount?: boolean
+  pairingPrefix?: string
 }
 const object = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value)

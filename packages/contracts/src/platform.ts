@@ -87,6 +87,16 @@ export const AssistantResponse = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("proposal"), review: Review }),
   Schema.Struct({
+    kind: Schema.Literal("telegram_pairing"),
+    url: Schema.String.check(
+      Schema.isPattern(
+        /^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=[A-Za-z0-9_-]+$/,
+      ),
+    ),
+    expiresAt: Timestamp,
+    text: Schema.String.check(Schema.isMaxLength(600)),
+  }),
+  Schema.Struct({
     kind: Schema.Literal("question"),
     text: Schema.String.check(Schema.isMaxLength(600)),
   }),
@@ -110,3 +120,17 @@ export const IntentRequest = Schema.Struct({
   requestId: Text,
 })
 export const ConfirmRequest = Schema.Struct({ token: Text, ticketHash: Text })
+
+/** Setup-only credentials: never persist these fields in client storage or analytics. */
+export const OkxConnectionRequest = Schema.Struct({
+  apiKey: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(128)),
+  apiSecret: Schema.String.check(
+    Schema.isMinLength(8),
+    Schema.isMaxLength(256),
+  ),
+  passphrase: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(128),
+  ),
+})
+export type OkxConnectionRequest = typeof OkxConnectionRequest.Type

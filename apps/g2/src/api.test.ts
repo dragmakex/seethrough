@@ -118,3 +118,155 @@ test("server events decode with bounded transcript text and typed results", () =
     .toThrow()
   expect(() => decode({ type: "unknown", extra: true })).toThrow()
 })
+
+test("own OKX credentials cross only the POST boundary; only the tenant token is stored", async () => {
+  const saved = storage()
+  const credentials = {
+    apiKey: "own-api-key",
+    apiSecret: "own-secret",
+    passphrase: "own-passphrase",
+  }
+  let posted: unknown
+  let endpoint = ""
+  const api = new G2Api(
+    "https://api.test",
+    saved as Storage,
+    () => {},
+    async (url, init) => {
+      endpoint = String(url)
+      posted = JSON.parse(String(init?.body))
+      expect(init?.method).toBe("POST")
+      return respond(200, JSON.stringify({ token: "tenant-id.session-token" }))
+    },
+  )
+  await Effect.runPromise(api.connectOkx(credentials))
+  expect(endpoint).toBe("https://api.test/v1/connect/okx")
+  expect(posted).toEqual(credentials)
+  expect(api.sessionToken).toBe("tenant-id.session-token")
+  expect(saved.getItem("see-through.session")).toBe("tenant-id.session-token")
+  for (const key of Object.keys(credentials)) {
+    expect(saved.getItem(key)).toBeNull()
+  }
+  const restored = new G2Api("https://api.test", saved as Storage, () => {})
+  expect(restored.sessionToken).toBe(api.sessionToken)
+})
+
+test("OKX validation and remote failures never expose credentials and 401 clears auth", async () => {
+  const saved = storage()
+  saved.setItem("see-through.session", "old.token")
+  let unauthorized = 0
+  let requests = 0
+  const credentials = {
+    apiKey: "private-key",
+    apiSecret: "private-secret",
+    passphrase: "private-passphrase",
+  }
+  const api = new G2Api(
+    "https://api.test",
+    saved as Storage,
+    () => unauthorized++,
+    async () => {
+      requests++
+      return respond(
+        401,
+        JSON.stringify({
+          code: "BAD_KEYS",
+          message: JSON.stringify(credentials),
+        }),
+      )
+    },
+  )
+  for (
+    const request of [
+      { ...credentials, unexpected: "private-secret" },
+      credentials,
+    ]
+  ) {
+    try {
+      await Effect.runPromise(api.connectOkx(request))
+      throw new Error("Connection unexpectedly succeeded")
+    } catch (error) {
+      for (const secret of Object.values(credentials)) {
+        expect(String(error)).not.toContain(secret)
+      }
+    }
+  }
+  expect(requests).toBe(1)
+  expect(api.sessionToken).toBeNull()
+  expect(saved.getItem("see-through.session")).toBeNull()
+  expect(unauthorized).toBe(1)
+})
+
+test("OKX connection rejects unscoped tokens and excess response properties", async () => {
+  for (
+    const response of [{ token: "operator-token" }, {
+      token: "tenant.token",
+      apiSecret: "leaked",
+    }]
+  ) {
+    const saved = storage()
+    const api = new G2Api(
+      "https://api.test",
+      saved as Storage,
+      () => {},
+      async () => respond(200, JSON.stringify(response)),
+    )
+    await expect(
+      Effect.runPromise(api
+        .connectOkx({
+          apiKey: "valid-api-key",
+          apiSecret: "valid-secret",
+          passphrase: "passphrase",
+        })),
+    )
+      .rejects
+      .toBeDefined()
+    expect(saved.getItem("see-through.session")).toBeNull()
+  }
+})
+
+test("forgetting a session revokes its authenticated bearer before clearing the device token", async () => {
+  const saved = storage()
+  saved.setItem("see-through.session", "tenant.session-token")
+  let requestCount = 0
+  const api = new G2Api(
+    "https://api.test",
+    saved as Storage,
+    () => {},
+    async (url, init) => {
+      requestCount++
+      expect(String(url)).toBe("https://api.test/v1/session")
+      expect(init?.method).toBe("DELETE")
+      expect(new Headers(init?.headers).get("Authorization")).toBe(
+        "Bearer tenant.session-token",
+      )
+      expect(saved.getItem("see-through.session")).toBe("tenant.session-token")
+      return respond(200, JSON.stringify({ ok: true }))
+    },
+  )
+  await Effect.runPromise(api.revokeSession())
+  expect(api.sessionToken).toBeNull()
+  expect(saved.getItem("see-through.session")).toBeNull()
+  await Effect.runPromise(api.revokeSession())
+  expect(requestCount).toBe(1)
+})
+
+test("unconfirmed remote revocation still forgets the device token without claiming success", async () => {
+  const saved = storage()
+  saved.setItem("see-through.session", "tenant.session-token")
+  const api = new G2Api(
+    "https://api.test",
+    saved as Storage,
+    () => {},
+    async () => {
+      throw new Error("network unavailable")
+    },
+  )
+  await expect(Effect.runPromise(api.revokeSession())).rejects.toMatchObject({
+    code: "REVOCATION_UNCONFIRMED",
+    message:
+      "Session forgotten on this device; remote revocation could not be confirmed.",
+  })
+  expect(api.sessionToken).toBeNull()
+  expect(saved.getItem("see-through.session")).toBeNull()
+})

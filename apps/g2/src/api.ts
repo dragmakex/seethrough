@@ -14,6 +14,7 @@ import {
 } from "../../../packages/contracts/src/news-profile"
 import {
   AssistantResponse,
+  OkxConnectionRequest,
   OperationReceipt,
   PlatformState,
   Review,
@@ -36,6 +37,12 @@ const NewsWhy = Schema.Struct({
 const strict = { onExcessProperty: "error" } as const
 const PairResponse = Schema.Struct({
   token: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024)),
+})
+const OkxConnectionResponse = Schema.Struct({
+  token: Schema.String.check(
+    Schema.isMaxLength(128),
+    Schema.isPattern(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
+  ),
 })
 const OkResponse = Schema.Struct({ ok: Schema.Literal(true) })
 export const ServerEvent = Schema.Union([
@@ -117,6 +124,30 @@ export class G2Api {
     this.storage.removeItem("see-through.session")
     if (hadSession && notify) this.onUnauthorized()
   }
+  revokeSession(): Effect.Effect<void, PlatformError> {
+    return Effect.suspend(() => {
+      if (!this.token) return Effect.void
+      return this
+        .request(
+          "/v1/session",
+          value => Schema.decodeUnknownSync(OkResponse)(value, strict),
+          {
+            method: "DELETE",
+          },
+        )
+        .pipe(
+          Effect.asVoid,
+          Effect.mapError(() =>
+            new PlatformError({
+              code: "REVOCATION_UNCONFIRMED",
+              message:
+                "Session forgotten on this device; remote revocation could not be confirmed.",
+            })
+          ),
+          Effect.ensuring(Effect.sync(() => this.clearSession(false))),
+        )
+    })
+  }
   request<A>(
     path: string,
     decode: (value: unknown) => A,
@@ -173,6 +204,41 @@ export class G2Api {
         this.storage.setItem("see-through.session", response.token)
       },
     )
+  }
+  connectOkx(
+    credentials: OkxConnectionRequest,
+  ): Effect.Effect<void, PlatformError> {
+    return Effect.gen({ self: this }, function*() {
+      const request = yield* Effect.try({
+        try: () =>
+          Schema.decodeUnknownSync(OkxConnectionRequest)(credentials, strict),
+        catch: () =>
+          new PlatformError({
+            code: "VALIDATION",
+            message: "Enter your own OKX demo credentials",
+          }),
+      })
+      const response = yield* this
+        .request(
+          "/v1/connect/okx",
+          value =>
+            Schema.decodeUnknownSync(OkxConnectionResponse)(value, strict),
+          {
+            method: "POST",
+            body: JSON
+              .stringify(request),
+          },
+        )
+        .pipe(Effect.mapError(() =>
+          new PlatformError({
+            code: "CONNECTION_FAILED",
+            message:
+              "Could not connect your OKX demo account. Check your credentials and try again.",
+          })
+        ))
+      this.token = response.token
+      this.storage.setItem("see-through.session", response.token)
+    })
   }
   snapshot(): Effect.Effect<PlatformState, PlatformError> {
     return this.request(

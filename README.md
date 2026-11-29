@@ -1,510 +1,247 @@
-# SeeThrough
+<p align="center">
+  <img src="./brand-kits/svg/app-icon.svg" alt="SeeThrough Aperture Icon" width="96" height="96" />
+</p>
 
-**Clarity before every move.** Research and deliberately reviewed paper/demo trading on Even G2 glasses, with a separate **SeeThrough News** Telegram subscription.
+<h1 align="center">SeeThrough</h1>
 
-- **Website:** one brand-kit page explaining features and installation. No browser login, dashboard or trading controls.
-- **Glasses:** account/PnL/positions/orders, exact instruments and options, grounded research/charts, bounded speech, alerts, default-NO reviews and actual receipts.
-- **Telegram:** multiple private subscribers, each with their own watchlist, personalized cited news, inbox and delivery controls. Explicit opt-in; never trading authority, shared portfolio access or a general chat reader.
-- **Backend:** Bun + Effect 4, private STT, one configured Swiss AI model, IBKR PAPER/OKX demo connectors, SQLite policy/approvals/profile/inbox/outbox.
+<p align="center">
+  <strong>Clarity before every move.</strong>
+</p>
 
-## Setup
+<p align="center">
+  Voice-first market research, deliberate OKX Demo execution, and cited Telegram asset news — built natively for <strong>Even Realities G2</strong> smart glasses.
+</p>
 
-Use the single **[backend and G2 installation guide](public/BACKEND_SETUP.md)**. It covers protected server configuration, Ubuntu/Docker deployment, private Gateway/STT, SDK packaging/Beta installation, device pairing and optional Telegram news. A deployed server also serves it at `/BACKEND_SETUP.md`.
-
-The required Even App phone webview is initial pairing/status only, not another product frontend. Daily operations remain on glasses; Telegram remains informational news. Broker/model/search/Telegram secrets never enter the website or glasses bundle.
-
-For website development, install the pinned Bun dependencies with `bun install --frozen-lockfile` and run `bun run dev`. The built `bun run build` / `bun run start` entry owns the actual backend and authenticated voice WebSocket. Follow the guide to build/host `/g2/` or package an `.ehpk`; a normal browser cannot emulate the native glasses bridge.
-
-Public source includes configuration templates only. Keep actual environment files, credentials, deployment addresses, databases, recordings and logs outside Git. Configure your own host using the installation guide; this repository does not identify a running deployment.
-
-The supplied [Aperture kit](brand-kits/BRAND.md) is the sole branding authority. [SPEC §0](SPEC.md) defines the current UI boundary; [platform evidence](docs/platform.md) separates offline checks from credentialed acceptance. Real broker writes, provider access, Ubuntu deployment and physical G2 acceptance require independently recorded proof.
-
-Everything below is retained **template engineering reference**, not an additional SeeThrough user interface or evidence of live provider operation. Todo/PGlite/PostgreSQL are reference implementations, never broker state. Template analytics/replay are not enabled on product surfaces.
-
-## ✨ Features
-
-### Core Stack
-
-- 🚀 **[Bun](https://bun.sh)** - Fast JavaScript runtime and package manager
-- ⚡ **[Effect-TS](https://effect.website)** - Powerful functional effect system
-- 🎯 **[TanStack Start](https://tanstack.com/router/latest/docs/framework/react/start/getting-started)** - Full-stack React framework with SSR
-- 🎨 **[Tailwind CSS 4](https://tailwindcss.com)** - Utility-first CSS framework
-- 📦 **effect/unstable/reactivity + @effect/atom-react** - Atomic state management
-- 🔄 **[effect/unstable/rpc](https://effect.website/docs/guides/rpc/overview)** - Type-safe client-server communication
-
-### Testing & Quality
-
-- 🧪 **[Vitest 4](https://vitest.dev)** - Fast unit testing with browser mode
-- 🎭 **[@effect/vitest](https://effect.website/docs/guides/testing/vitest)** - Effect-based testing with TestContext
-- 🌐 **Multi-Browser Testing** - Chromium, Firefox, WebKit via Playwright
-- 📸 **Visual Regression Testing** - Screenshot comparison across browsers
-- 🔍 **Component Testing** - Real browser testing for React components
-
-### Observability & Analytics
-
-- 📊 **[Grafana Stack](https://grafana.com)** - Complete monitoring solution
-  - **Loki** - Log aggregation
-  - **Tempo** - Distributed tracing
-  - **Prometheus** - Metrics collection
-  - **Grafana** - Unified dashboards
-- 🐛 **[Sentry](https://sentry.io)** - Error tracking and performance monitoring (self-hosted)
-- 📈 **[PostHog](https://posthog.com)** - Product analytics and feature flags (self-hosted)
-- 🔭 **OpenTelemetry** - Distributed tracing and observability
-
-### Infrastructure
-
-- 🐳 **Docker Compose** - Complete local development stack
-- 🔄 **Hot Reload** - Fast development with HMR
-- 🏗️ **Production Ready** - Optimized builds and deployment configs
+<p align="center">
+  <a href="#what-seethrough-does">Features</a> ·
+  <a href="#how-it-works">How It Works</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#quick-start--setup">Setup</a> ·
+  <a href="#verification--tests">Tests</a> ·
+  <a href="#honest-scope--disclosures">Disclosures</a>
+</p>
 
 ---
 
-## 🚀 Quick Start
+Trading should not live behind layers of phone menus and cluttered dashboards. **SeeThrough** brings calm, grounded market intelligence and human-authorized execution directly to Even G2's `576×288` monochrome lenses.
 
-### Option 1: Local Development
-
-```bash
-# Install dependencies
-bun install
-
-# Install Playwright browsers for testing
-bunx playwright install --with-deps
-
-# Copy environment template
-cp .env.example .env
-
-# Start development server
-bun run dev
-```
-
-Visit http://localhost:3000
-
-### Optional Local Observability with LAOS
-
-```bash
-# Clone LAOS stack (keep it outside this repo)
-git clone https://github.com/dtechvision/laos.git ../laos
-cd ../laos
-
-# Start observability stack
-docker compose up -d
-
-# Configure app env (add DSN/API keys from LAOS UIs)
-cd -
-cp .env.example .env
-echo "SENTRY_DSN=http://...@localhost:9000/1" >> .env
-echo "VITE_SENTRY_DSN=http://...@localhost:9000/1" >> .env
-echo "VITE_POSTHOG_KEY=phc_..." >> .env
-echo "VITE_POSTHOG_HOST=http://localhost:8001" >> .env
-```
-
-**Access Services:**
-
-- 🌐 **Application**: http://localhost:3000
-- 📊 **Grafana** (Logs, Traces, Metrics): http://localhost:3010 (admin/admin)
-- 🐛 **Sentry** (Errors): http://localhost:9000
-- 📈 **PostHog** (Analytics): http://localhost:8001
-- 📉 **Prometheus** (Metrics): http://localhost:9090
-
-📚 **See [Observability Setup](./docs/guides/observability-setup.md) for full LAOS + telemetry instructions**
+> **Core Principle:** The model proposes. Deterministic server code validates. **You** authorize every broker action with an explicit glasses tap on a **default-NO** review ticket.
 
 ---
 
-## 📦 Project Structure
+## What SeeThrough Does
 
+### 1. Grounded Voice Research & Native G2 Charts
+On the glasses home screen, there are only two choices: **Speak** and **Speak (phone mic)**. Ask naturally for holdings, quotes, rankings, options, or historical price graphs:
+
+- *"Show a one-month BTC-USDT chart on OKX."* — Renders a native monochrome graph directly on the G2 lenses using SDK image containers (`≤288×144`), hydrated from real OKX candle data with source and freshness labels.
+- *"What are the most active spot pairs on OKX?"* — Displays a bounded ranking with explicit metric, window, and covered universe.
+- *"Show BTC call options on OKX."* — Lists exact venue-qualified contracts with expiry, strike, multiplier, premium currency, and available Greeks — never a vague symbol guess.
+- **Zero hallucinated numbers:** The AI model selects only typed presentation components (`summary`, `ranking`, `chart`, `options`) and verified tool-result IDs. Every price, bar, quantity, and citation is hydrated by server Effect Schemas.
+
+### 2. Deliberate, Default-NO Execution on OKX Demo
+Voice can draft an order — it can **never** execute one.
+
+- *"Draft a limit buy of BTC-USDT on OKX."* — Missing terms trigger a concise clarification question.
+- Every place or cancel intent lands on an **immutable 30-second review ticket** with **`NO` selected first**. Saying *"yes"* does nothing.
+- Only a deliberate tap after selecting **`YES`** consumes the hashed single-use approval token inside a synchronous SQLite transaction (`WAL`, `synchronous=FULL`) before dispatching to OKX Demo (`x-simulated-trading: 1`).
+- **Crash-safe reconciliation:** Duplicate confirmations return the existing operation; transport failures transition to `UNKNOWN` and reconcile against OKX order/fill records rather than blindly resending. Cancellations go through their own separate review.
+
+### 3. SeeThrough News — Opt-In Telegram + Shared G2 Inbox
+An independent, default-disabled asset news companion that keeps you informed without turning chat into a trading risk:
+
+- **Per-user isolated Telegram subscriptions:** Each private Telegram user owns an isolated watchlist, interest profile, mute state, and delivery quota. `/start` onboards without enabling delivery; `/subscribe` or explicit voice consent opts in.
+- **Cited discovery:** A private one-minute cron queries Brave News Search against an allowlisted set of publishers, validates every citation server-side, and syncs stories to both private Telegram and the active G2 unread inbox.
+- **Strict boundaries:** Separate opt-in for research-derived personalization (30-day expiry, editable exclusions, instant `/reset` and `/unsubscribe`). Zero trading authority, zero account balances in notifications, and zero raw audio retention.
+
+---
+
+## How It Works
+
+| Surface | Role | What It Never Does |
+| --- | --- | --- |
+| **Even G2 Glasses** (`apps/g2`) | Daily voice interface: **Speak**, grounded native views (`summary`, `ranking`, `chart`, `options`, unread news), and **default-NO** tap reviews. | No nested venue menus, no browser DOM chrome, no spoken trade confirmation. |
+| **Even App WebView** (`/g2/`) | One-time setup and session status: enter personal OKX `global-demo` API credentials over HTTPS (encrypted server-side), launch Telegram handoff, or forget session. | Never a trading dashboard; credentials are cleared from inputs immediately and never saved in `localStorage`. |
+| **Public Website** (`/`) | Single Apple-HIG informational page explaining capabilities and G2 installation, plus downloadable [`BACKEND_SETUP.md`](./public/BACKEND_SETUP.md). | No login, no browser trading controls, no embedded secrets. |
+| **Telegram Bot** (`SeeThrough News`) | Opt-in cited asset headlines and structured preference commands (`/watch okx <id>`, `/unwatch`, `/exclude`, `/mute`, `/reset`, `/unsubscribe`). | No trading commands, no arbitrary chat ingestion, no shared portfolio leakage. |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  G["Even G2 Lenses & Mic<br/>(576×288 Monochrome)"] <-->|BLE via Even App| P["Phone SDK WebView<br/>(apps/g2 · Setup & Bridge)"]
+  S["Official G2 Simulator<br/>(0.9.5 · Dev/Demo)"] <-->|SDK Bridge| P
+  P <-->|Authenticated HTTPS / WSS| API["Bun + Effect 4 Backend<br/>(src/server/main.ts)"]
+  API --> STT["Private Speaches STT<br/>(16 kHz PCM → WAV)"]
+  API <-->|Read / Propose Tools Only| LLM["Swiss AI LB<br/>(Configured Tool Model)"]
+  API --> DB[("bun:sqlite<br/>Approvals · Ops · News")]
+  API --> OKX["OKX v5 Demo Adapter<br/>(x-simulated-trading: 1)"]
+  CRON["VPS 1-Min Cron"] -->|Private Token| NEWS["Effect News Pipeline"]
+  NEWS <-->|search_news| LLM
+  NEWS --> BRAVE["Brave News Search"]
+  NEWS --> DB
+  API -->|Opt-In Cited Alerts| TG["Telegram Bot<br/>(SeeThrough News)"]
 ```
-effect-tanstack-start/
-├── docs/                          # Documentation
-│   ├── architecture/              # Architecture and patterns
-│   │   ├── effect-native-atoms.md # State management pattern (START HERE)
-│   │   ├── effect-simple-made-easy-mapping.md # Feature patterns
-│   │   └── overview.md            # System architecture
-│   ├── guides/                    # How-to guides
-│   │   ├── adding-new-features.md # Copy-paste feature guide
-│   │   ├── getting-started.md     # Setup guide
-│   │   ├── observability-setup.md # Full observability + LAOS setup
-│   │   ├── testing.md             # Testing guide
-│   │   └── telemetry.md           # Observability guide
-│   └── reference/                 # Reference implementations
-│       └── todo/                  # Todo app reference (symlinked)
+
+### Design & Engineering Principles
+- **Effect 4 Throughout:** Typed error channels, scoped resource lifecycles, and strict `Effect Schema` decoding (`onExcessProperty: "error"`) at every HTTP, WebSocket, model, and broker boundary.
+- **Exact Financial Arithmetic:** All prices, quantities, tick/lot checks, and USD conversions run in `decimal.js` on the server — never floating-point math or LLM arithmetic.
+- **Multi-Tenant Personal Isolation:** Each user's OKX Demo credentials are validated against OKX, encrypted at rest with a server-only 32-byte master key (`PERSONAL_ACCOUNTS_KEY`), and isolated into per-account SQLite databases and broker runtimes.
+- **Aperture Design System:** Visual identity follows Apple Human Interface Guidelines (*Clarity · Deference · Depth*) defined in [`brand-kits/BRAND.md`](./brand-kits/BRAND.md) and [`brand-kits/tokens.css`](./brand-kits/tokens.css), adapted cleanly to G2's 16-level monochrome green display.
+
+### Repository Layout
+
+```text
+├── apps/g2/                     # Native Even G2 SDK 0.0.16 app, monochrome chart rasterizer & setup webview
+├── packages/contracts/          # Canonical Effect Schemas (broker, research, platform, news-profile, telegram)
+├── packages/connectors/okx/     # OKX v5 global-demo connector (signing, spot & options, reconciliation, market data)
+├── packages/broker-testkit/     # Shared deterministic offline broker contract test suite
 ├── src/
-│   ├── api/                       # API schemas and clients
-│   ├── features/                  # Domain features (todos/)
-│   ├── lib/                       # Shared utilities
-│   ├── routes/                    # File-based routing
-│   │   └── -index/                → symlink to docs/reference/todo/
-│   └── *.test.ts                  # Unit tests
-├── AGENTS.md                      # Agent instructions (START HERE)
-├── CONTRIBUTING.md                # Contribution guidelines
-└── TESTING_AND_TELEMETRY.md       # Testing & observability
+│   ├── features/landing/        # Informational Aperture-branded landing page
+│   └── server/                  # Effect 4 HTTP/WSS runtime, SQLite policy/approvals, voice/STT, research, multi-user news & tenant isolation
+├── prompts/                     # Runtime prompts for grounded research/trading (TRADER.md) and news (NEWS.md)
+├── infra/                       # Ubuntu VPS Docker Compose + Caddy TLS + private Speaches STT + minute news cron
+├── brand-kits/                  # Aperture brand guidelines, design tokens, and SVG/PNG logo assets
+└── public/BACKEND_SETUP.md      # Complete operator deployment, HTTPS, encryption & Beta installation guide
 ```
 
 ---
 
-## 🧪 Testing
+## Quick Start & Setup
 
-```bash
-# Run all tests
-bun run test
+### Prerequisites & Required Entitlements
 
-# Run specific test suites
-bun run test:unit        # Effect-based unit tests
-bun run test:component   # Component tests (3 browsers)
-bun run test:visual      # Visual regression tests
+| Requirement | Details |
+| --- | --- |
+| **Runtime** | [Bun `1.4.4`](https://bun.sh) with the repository's single `bun.lock`. |
+| **OKX Demo Account** | Demo-issued read/trade API key, secret, and passphrase created inside OKX **Demo Trading** (`OKX_PROFILE=global-demo`). Never enable Withdraw. Live real-money accounts are not supported. |
+| **Model Endpoint** | One OpenAI-compatible, tool-capable model endpoint (`SWISSAI_BASE_URL`, `SWISSAI_API_KEY`, `SWISSAI_MODEL`), verified at startup by a read-only tool probe. |
+| **Private STT** | A private OpenAI-compatible transcription service such as [Speaches](https://speaches.ai/) (`STT_BASE_URL`, `STT_MODEL`, e.g., `Systran/faster-whisper-small`). |
+| **Encryption Key** | 32-byte server-only hex key (`openssl rand -hex 32`) in `PERSONAL_ACCOUNTS_KEY` for encrypting personal OKX demo credentials. |
+| **Optional: SeeThrough News** | Telegram BotFather token + webhook secret, Brave Search API key (`BRAVE_SEARCH_API_KEY`), explicit allowed publisher hosts (`NEWS_SOURCE_HOSTS`), and a random `NEWS_CRON_TOKEN`. |
 
-# Update visual regression baselines
-bun run test:visual:update
+### 1. Install & Configure Locally
 
-# Watch mode
-bun run test:watch
-
-# Type checking
-bun run typecheck
+```sh
+bun install --frozen-lockfile
+cp .env.example .env
 ```
 
-**Test Types:**
+Fill `.env` privately (never commit secrets). See [`.env.example`](./.env.example) for all server-only variables.
 
-- **Unit Tests** - Effect-based tests with @effect/vitest
-- **Component Tests** - Real browser testing with Playwright
-- **Visual Regression** - Screenshot comparison across browsers
+### 2. Build & Run the Backend + Website
 
-📚 **See [Testing Guide](./docs/guides/testing.md) for complete documentation**
+```sh
+# Build the G2 bundle against your backend origin and copy it into public/g2
+VITE_API_BASE_URL="http://127.0.0.1:3000" bun run --filter @heads-up/g2 build
+rm -rf public/g2 && cp -R apps/g2/dist public/g2
 
----
-
-## 🏗️ Building
-
-```bash
-# Build for production
+# Build and start the unified Bun/Nitro server (website + /g2/ + /v1/* + WS /v1/events)
 bun run build
-
-# Preview production build
-bun run preview
+bun run start
 ```
+
+The server listens on `http://127.0.0.1:3000` (`/` informational site, `/g2/` Even App setup entry, `/healthz` liveness).
+
+### 3. Run in the Official Even G2 Simulator
+
+From `apps/g2`:
+
+```sh
+bun run --bun evenhub-simulator http://127.0.0.1:3000/g2/ --automation-port 9898
+```
+
+Connect your OKX demo credentials in the simulator's setup webview, allow laptop microphone access, and use **Speak** or **Speak (phone mic)** on the native `576×288` lens preview.
+
+### 4. Package `.ehpk` for Even G2 Beta / Hardware Testing
+
+```sh
+# Build against your deployed HTTPS origin
+VITE_API_BASE_URL="https://your-domain.example" bun run --filter @heads-up/g2 build
+
+# Pack the installable .ehpk archive from apps/g2
+cd apps/g2
+bun run --bun evenhub pack dist/app.json dist --sdk-ver 0.0.16 -o see-through.ehpk
+```
+
+Upload `see-through.ehpk` in **Even Hub → Builds**, promote it to **Beta**, accept your Testing group invite, and install via **Even App → Me → Beta tester → Install**.
+
+### 5. Production Hosting (Ubuntu VPS + Docker + Caddy)
+
+Full server hosting, TLS/WSS reverse proxy, private Speaches STT setup, webhook registration, backups, and minute news cron instructions live in **[`public/BACKEND_SETUP.md`](./public/BACKEND_SETUP.md)** and [`docs/guides/app-docker.md`](./docs/guides/app-docker.md).
+
+```sh
+export APP_DOMAIN="your-actual-dns-name"
+export APP_ENV_FILE="/etc/headsup/app.env"
+export STT_IMAGE_DIGEST="sha256:<reviewed-speaches-image-digest>"
+
+docker compose -f infra/app/compose.yaml -f infra/stt/compose.yaml up -d --build
+```
+
+Only Caddy ports `80`/`443` are public. The Bun app (`127.0.0.1:3000`) and Speaches STT (`8000`) stay private; `/internal/*` is blocked at public ingress.
 
 ---
 
-## 📘 Observability Setup
+## Verification & Tests
 
-📚 **See [Observability Setup](./docs/guides/observability-setup.md) for full LAOS + telemetry instructions**
+Run all workspace typechecks and offline test suites without external network credentials:
+
+```sh
+# Typechecking (root app, Bun server, shared contracts, OKX connector, G2 frontend)
+bun run typecheck
+bun run --filter @heads-up/connector-okx typecheck
+bun run --filter @heads-up/g2 typecheck
+
+# Scoped offline test suites
+bun run --filter @heads-up/contracts test
+bun run --filter @heads-up/broker-testkit test
+bun run --filter @heads-up/connector-okx test
+bun run --filter @heads-up/g2 test
+bun run test:server
+bun test src/server/tenants.test.ts src/server/application.test.ts
+bunx vitest run src/routes/index.test.tsx
+```
+
+### Observed Local Verification Results
+
+| Suite / Check | Result | Coverage Highlights |
+| --- | --- | --- |
+| `bun run typecheck` + `@heads-up/connector-okx` + `@heads-up/g2` | **Passed** | Zero TypeScript errors across browser, Bun server, shared contracts, OKX connector, and G2 app. |
+| `@heads-up/contracts test` | **12 passed, 0 failed** | Exact decimal wire schemas, option terms/multipliers, `AdapterError` outcome truth, strict research & news schemas. |
+| `@heads-up/broker-testkit test` | **3 passed, 0 failed** | Shared order-state verification and reconciliation contract helpers. |
+| `@heads-up/connector-okx test` | **22 passed, 0 failed** | HMAC-SHA256 signing, immutable `x-simulated-trading: 1` header, spot & option limits, ack ≠ fill, `UNKNOWN` recovery, HTTP status mapping, option Greeks. |
+| `@heads-up/g2 test` | **51 passed, 0 failed** | Default-NO review lifecycle, deliberate YES tap gating, native `576×288` chart/summary/ranking renderers, unread news, phone mic fallback, strict wire decoders. |
+| `bun run test:server` | **41 passed, 0 failed** | Atomic token consumption, oversell/budget guards, restart recovery, multi-user Telegram isolation, consent/exclusions/reset, quota/mute, `UNKNOWN` send preservation. |
+| `src/server/{tenants,application}.test.ts` | **11 passed, 0 failed** | Encrypted personal OKX enrollment, cross-tenant routing isolation, WebSocket auth binding, concurrent request/capture serialization. |
+| `src/routes/index.test.tsx` | **2 passed, 0 failed** | Informational landing page links, zero forms or operational dashboard controls. |
+| Production builds (`@heads-up/g2` + `bun run build`) | **Passed** | Clean Vite + Nitro Bun output and verified `.ehpk` packaging pipeline (`evenhub pack`). |
+
+Detailed verification logs and evidence policies are tracked in [`docs/platform.md`](./docs/platform.md).
 
 ---
 
-## 📊 Monitoring & Observability
+## Honest Scope & Disclosures
 
-### Logs (Grafana Loki)
+### Pre-Existing Libraries, Template & APIs
+- **Base Template:** Bootstrapped from an Effect 4 + TanStack Start + React 19 + Tailwind CSS 4 Bun repository template (retained template tests and optional engineering docs remain in `docs/`, while template telemetry/analytics surfaces are disabled on SeeThrough product routes).
+- **Core Libraries:** `effect` (`4.0.0-beta.47`), `@tanstack/react-router` / `@tanstack/react-start`, `react` (`19.2.0`), `tailwindcss` (`4.0.6`), `decimal.js` (`10.6.0`), `bun:sqlite`, `@evenrealities/even_hub_sdk` (`0.0.16`), `@evenrealities/evenhub-cli` (`0.2.0`), `@evenrealities/evenhub-simulator` (`0.9.5`).
+- **External APIs & Services:** OKX v5 Demo Trading REST API, OpenAI-compatible Swiss AI model endpoint, Speaches faster-whisper STT, Brave News Search API, Telegram Bot API.
 
-```typescript
-import { Effect } from "effect"
+### Known Limits & Verification Boundaries
+- **Demo only:** SeeThrough executes exclusively against OKX `global-demo` (`x-simulated-trading: 1`). It provides no custody, no withdrawals, no live real-money trading, and no financial advice.
+- **Offline vs. Live Evidence:** The automated tests above use deterministic scripted transports and isolated SQLite databases; they do **not** constitute live exchange fill proof, live Telegram delivery proof, or physical G2 hardware proof. Any live broker order IDs, Telegram message IDs, and simulator/hardware footage are recorded separately during credentialed runs without committing secrets or raw audio.
+- **Physical Glasses Status:** Native rendering and setup flows have been verified against the **Official Even Hub Simulator (`0.9.5`)**; physical Even G2 BLE latency, hardware microphone acoustics, and locked-phone background behavior require separate on-device QA.
 
-const program = Effect.gen(function*() {
-  yield* Effect.log("Application started")
-  // Logs automatically sent to Loki
-})
-```
-
-### Traces (OpenTelemetry + Tempo)
-
-```typescript
-import { Effect } from "effect"
-
-const program = Effect
-  .gen(function*() {
-    // Your code here
-  })
-  .pipe(
-    Effect.withSpan("operationName", {
-      attributes: { userId: "123" },
-    }),
-  )
-```
-
-### Error Tracking (Sentry)
-
-```typescript
-import { captureException } from "./lib/telemetry-client"
-
-try {
-  // Your code
-} catch (error) {
-  captureException(error)
-}
-```
-
-📚 **See [Telemetry Guide](./docs/guides/telemetry.md) for complete documentation**
+### Even G2 SDK & API Feature Requests
+1. **Explicit non-zero `eventType` enums:** Protobuf zero-defaulted click events require careful envelope disambiguation so audio/system callbacks can never alias a tap event.
+2. **Native sparkline / polyline chart primitive:** Rendering market charts currently requires host-side monochrome rasterization and paced `updateImageRawData` transfers (`≤288×144`); a lightweight vector/sparkline container would reduce BLE latency and memory overhead.
+3. **Hardware vs. phone microphone capability & permission query:** Exposing an explicit pre-capture readiness/permission API would let apps present the phone-mic fallback cleanly before a failed `audioControl` call.
 
 ---
 
-## 📈 Analytics (PostHog)
-
-### Client-Side
-
-```typescript
-import { identifyUser, trackEvent } from "./lib/posthog-client"
-
-// Track events
-trackEvent("button_clicked", {
-  button_id: "signup",
-  page: "/landing",
-})
-
-// Identify users
-identifyUser({
-  userId: "user-123",
-  email: "user@example.com",
-})
-
-// Feature flags
-if (isFeatureFlagEnabled("new_dashboard")) {
-  // Show new dashboard
-}
-```
-
-### Server-Side
-
-```typescript
-import { Effect } from "effect"
-import { trackServerEvent } from "./lib/posthog-server"
-
-const program = Effect.gen(function*() {
-  yield* trackServerEvent("user_signup", {
-    distinctId: "user-123",
-    plan: "premium",
-  })
-})
-```
-
-📚 **See [PostHog Guide](./docs/guides/posthog.md) for complete documentation**
-
----
-
-## 🎯 Effect-TS Integration
-
-This project leverages Effect-TS for:
-
-- Type-safe error handling
-- Composable business logic
-- Resource management with scopes
-- Built-in observability (tracing, logging)
-- Dependency injection
-
-**Example:**
-
-```typescript
-import { Effect } from "effect"
-
-const fetchUser = (userId: string) =>
-  Effect
-    .gen(function*() {
-      yield* Effect.log(`Fetching user: ${userId}`)
-
-      const response = yield* Effect.tryPromise(() =>
-        fetch(`/api/users/${userId}`)
-      )
-
-      const user = yield* Effect.tryPromise(() => response.json())
-
-      return user
-    })
-    .pipe(
-      Effect.withSpan("fetchUser", { attributes: { userId } }),
-    )
-```
-
----
-
-## 📚 Documentation
-
-### For Agents & Contributors
-
-👉 **Start with [AGENTS.md](./AGENTS.md)** - Progressive disclosure guide for the codebase
-
-### Quick Reference
-
-| Task                                | Document                                                                                 |
-| ----------------------------------- | ---------------------------------------------------------------------------------------- |
-| State management (atoms, mutations) | [`docs/architecture/effect-native-atoms.md`](./docs/architecture/effect-native-atoms.md) |
-| Adding new features                 | [`docs/guides/adding-new-features.md`](./docs/guides/adding-new-features.md)             |
-| UI components                       | [`docs/design-system/rules.md`](./docs/design-system/rules.md)                           |
-| Setup & installation                | [`docs/guides/getting-started.md`](./docs/guides/getting-started.md)                     |
-
-### Guides
-
-- 🏗️ [Adding New Features](./docs/guides/adding-new-features.md) - Copy-paste pattern guide
-- 🚀 [Getting Started](./docs/guides/getting-started.md) - Setup and installation
-- 🧪 [Testing Guide](./docs/guides/testing.md) - Writing and running tests
-- 📊 [Telemetry Guide](./docs/guides/telemetry.md) - Monitoring and observability
-- 🧭 [Observability Setup](./docs/guides/observability-setup.md) - LAOS stack setup
-- 🐳 [App Docker Guide](./docs/guides/app-docker.md) - Containerize the app only
-- 🗄️ [PostgreSQL Guide](./docs/guides/database-postgresql.md) - PostgreSQL with Drizzle ORM
-- 💾 [PGlite Guide](./docs/guides/database-pglite.md) - Local embedded Postgres with Drizzle ORM
-- ✨ [Code Quality Guide](./docs/guides/code-quality.md) - Linting and formatting
-- ⚡ [Performance Monitoring](./docs/guides/performance-monitoring.md) - Bundle size & Web Vitals
-
-### Architecture
-
-- ⚡ [Effect-Native Atoms](./docs/architecture/effect-native-atoms.md) - State management pattern
-- 🏗️ [Architecture Overview](./docs/architecture/overview.md) - System design
-- 🧵 [Simple Made Easy](./docs/architecture/simple-made-easy.md) - Simplicity as explicit design policy
-- 🗺️ [Effect-Simple-Made-Easy Mapping](./docs/architecture/effect-simple-made-easy-mapping.md) - Feature patterns
-
-### Complete Documentation
-
-- 🤖 [AGENTS.md](./AGENTS.md) - Agent instructions (START HERE)
-- 📖 [CONTRIBUTING.md](./CONTRIBUTING.md) - Contribution guidelines
-- 🧪 [TESTING_AND_TELEMETRY.md](./TESTING_AND_TELEMETRY.md) - Testing & observability
-
----
-
-## 🔧 Available Scripts
-
-```bash
-# Development
-bun run dev              # Start dev server with hot reload
-
-# Testing
-bun run test             # Run all tests
-bun run test:unit        # Run Effect-based unit tests
-bun run test:component   # Run component tests
-bun run test:visual      # Run visual regression tests
-bun run test:watch       # Run tests in watch mode
-
-# Building
-bun run build            # Build for production
-bun run preview          # Preview production build
-
-# Code Quality
-bun run typecheck        # TypeScript type checking
-bun run lint             # Run Oxlint
-bun run lint:fix         # Fix Oxlint issues automatically
-bun run format           # Format code with Dprint
-bun run format:check     # Check code formatting
-```
-
----
-
-## 🌟 Key Highlights
-
-### Type Safety
-
-- **End-to-end type safety** with TypeScript and Effect-TS
-- **Type-safe RPC** with effect/unstable/rpc
-- **Type-safe routing** with TanStack Router
-
-### Developer Experience
-
-- **Hot Module Replacement** - Instant feedback
-- **Browser DevTools** - Debug tests in real browsers
-- **Comprehensive Testing** - Unit, component, and visual regression
-- **Built-in Monitoring** - Pre-configured observability stack
-
-### Production Ready
-
-- **Self-hosted monitoring** - Full control over data
-- **Error tracking** - Automatic error capture and reporting
-- **Analytics** - Product analytics and feature flags
-- **Distributed tracing** - Track requests across services
-- **Docker deployment** - Complete containerized stack
-
----
-
-## Subagent Ready
-
-### Structure
-
-```
-## 🤖 Subagent Coordination - Delegation Protocol
-├── When to Delegate (use cases + anti-patterns)
-├── Prompt Quality Standards (✅ good / ❌ bad)
-├── Task Specification Template (complete XML)
-├── Task Templates by Type
-│   ├── Feature Implementation
-│   ├── Test Writing
-│   └── Refactor
-├── Subagent Report Format (full XML spec)
-├── Status Definitions (table)
-├── Handoff Document Template
-├── Parallel Execution Pattern (Mermaid diagram)
-└── Common Pitfalls to Avoid
-```
-
-### Key Features
-
-Report Format - Compliant with our spec:
-
-```
-<agent_report>
-  <task_id>...</task_id>
-  <status>complete | partial | blocked | failed</status>
-  <work_completed>...</work_completed>
-  <files_changed>...</files_changed>
-  <verification>...</verification>
-  <outcomes>...</outcomes>
-  <incomplete_tasks>...</incomplete_tasks>
-  <blockers>...</blockers>
-  <decisions_made>...</decisions_made>
-  <follow_up_tasks>...</follow_up_tasks>
-  <notes>...</notes>
-</agent_report>
-```
-
-Prompt Quality Standards - From our style guide:
-
-- ✅ Specific, Complete, Constrained, Structured, Example-driven
-- ❌ Vague, Context-free, Unconstrained, Wall-of-text
-
-Task Templates - Ready-to-copy XML specs for features, tests, and refactors with success criteria and constraints.
-
-## 🤝 Contributing
-
-We welcome contributions! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines on:
-
-- Setting up your development environment
-- Project architecture and patterns
-- Testing requirements
-- Code style and conventions
-- Pull request process
-
----
-
-## 📄 License
-
-[Your License Here]
-
----
-
-## 🙏 Acknowledgments
-
-Built with amazing open-source technologies:
-
-- [Effect-TS](https://effect.website)
-- [TanStack](https://tanstack.com)
-- [Bun](https://bun.sh)
-- [Vitest](https://vitest.dev)
-- [Grafana](https://grafana.com)
-- [Sentry](https://sentry.io)
-- [PostHog](https://posthog.com)
-- [Playwright](https://playwright.dev)
-
----
-
-**Ready to build?** 🚀
-
-```bash
-bun install
-bun run dev
-```
-
-For the full observability stack (outside this repo):
-
-```bash
-git clone https://github.com/dtechvision/laos.git ../laos
-cd ../laos
-docker compose up -d
-```
-
-Build the application image for the Ubuntu VPS:
-
-```bash
-docker build -t heads-up .
-```
+<p align="center">
+  <strong>SeeThrough</strong> · <em>Clarity before every move.</em><br/>
+  OKX Demo Only · Built for Heads Up (Even Realities × TVM Ventures × Daos Hub)
+</p>

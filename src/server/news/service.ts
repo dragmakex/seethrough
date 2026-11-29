@@ -10,7 +10,9 @@ import {
   NewsInterestProfile,
   NewsInterestUpdate,
   NewsSubscriptionUpdate,
+  NewsVoiceAction,
 } from "../../../packages/contracts/src/news-profile"
+import { AssistantResponse } from "../../../packages/contracts/src/platform"
 import { NewsItem } from "../../../packages/contracts/src/telegram"
 import { encodeJson, parseJson } from "../json"
 import type { ModelClient } from "../model"
@@ -25,7 +27,11 @@ import {
   strictDecode,
   validateAssets,
 } from "./policy"
-import { createNewsStore, DAY, subscriptionId as legacySubscriptionId } from "./store"
+import {
+  createNewsStore,
+  DAY,
+  subscriptionId as legacySubscriptionId,
+} from "./store"
 export type {
   NewsConfig,
 } from "./adapters"
@@ -93,6 +99,13 @@ export interface NewsService {
     },
     NewsError
   >
+  voice: (
+    sessionId: string,
+    action: NewsVoiceAction,
+    utterance: string,
+  ) => Effect.Effect<AssistantResponse, NewsError>
+  linkedChatId: () => Effect.Effect<string | null, NewsError>
+  detachTelegram: (chatId: string) => Effect.Effect<void, NewsError>
 }
 const ReadRequest = Schema.Struct({ deviceId: Text })
 const Empty = Schema.Struct({})
@@ -136,9 +149,54 @@ const telegramEnvelope = (body: unknown) => {
     || chat?.type !== "private"
     || (message !== null && callback !== null)
   ) {
-    throw newsFailure("NEWS_WEBHOOK_OWNER", "A verified sender's own private chat is required")
+    throw newsFailure(
+      "NEWS_WEBHOOK_OWNER",
+      "A verified sender's own private chat is required",
+    )
   }
   return { update, message, callback, chatId, senderId }
+}
+/** Consent is read from the actual current utterance, never a model flag or an earlier yes. */
+export function newsVoiceConsentQuestion(
+  action: NewsVoiceAction,
+  utterance: string,
+  subscriptionActive?: boolean,
+): string | null {
+  const text = utterance.toLowerCase().replaceAll("’", "'").trim()
+  const uncertain =
+    /\b(?:not|no|never|don't|do not|without|if|maybe|might|whether|example|imagine|should|how|what|why|explain|means?|someone)\b/
+      .test(text.replaceAll("what you think i like", "my interests"))
+  const subscribe = (/\bsubscribe\b/.test(text) && !/\bunsubscribe\b/.test(text)
+    || /\b(?:enable|turn on|send me|start sending)\b.{0,40}\bnews\b/.test(text))
+    && (/\b(?:news|holdings|watchlist)\b/.test(text)
+      || text.includes("what you think i like")
+      || /^(?:please\s+)?subscribe(?: me)?[.!\s]*$/.test(text))
+  const request =
+    /^(?:please\s+)?(?:subscribe\b|enable\b|turn on\b|send me\b|start sending\b|personaliz\w*\b|i (?:want|would like|consent|agree)\b|i'd like\b|can you\b)/
+      .test(text)
+  if (action.action === "subscribe" && (uncertain || !request || !subscribe)) {
+    return "Do you want to subscribe to personalized news from your verified holdings and watchlist? Please say subscribe to news."
+  }
+  if (action.action === "research_on") {
+    const research = /\b(?:my|our) research\b/.test(text)
+      && /\bpersonaliz\w*\b/.test(text)
+      && /\b(?:use|using|based on|include|allow|consent)\b/.test(text)
+    if (
+      uncertain
+      || !request
+      || !research
+      || (subscriptionActive === false && !subscribe)
+    ) {
+      return "To opt in, say subscribe to news and use my research to personalize it. Only canonical research facts are used, never audio or analytics."
+    }
+  }
+  if (
+    action.action === "watch"
+    && (uncertain || !/\b(?:watch|follow|track|watchlist)\b/.test(text))
+  ) {
+    return "Which exact asset do you want to add to your news watchlist?"
+  }
+  return null
 }
 
 /** A bound service never accepts a caller-selected subscription identity. */
@@ -247,85 +305,354 @@ function createSubscriberNews(
         })
       )
     })
-  const updateInterests = (input: unknown) => Effect.gen(function*() {
-    const update = yield* attempt(() => strictDecode(NewsInterestUpdate, input))
-    const resolved = update.watchlist.length === 0
-      ? []
-      : yield* deps.resolveAssets(update.watchlist)
-    const assets = yield* attempt(() => validateAssets(resolved))
-    return yield* attempt(() => store.transaction(() => {
-      store.subscription()
-      const permitted = new Set([
-        ...store.all<{ asset_id: string }>(
-          "SELECT asset_id FROM news_assets WHERE subscription_id=? AND origin='holdings'",
-          subscriptionId,
-        ).map(row => row.asset_id),
-        ...assets.map(asset => asset.id),
-      ])
-      for (const interest of update.interests) {
-        if (interest.assetIds.length === 0 || interest.assetIds.some(asset => !permitted.has(asset))) {
-          throw newsFailure("NEWS_SCOPE", "Explicit interests must reference verified holdings or watchlist assets")
-        }
-      }
-      store.run("DELETE FROM news_assets WHERE subscription_id=? AND origin='watchlist'", subscriptionId)
-      for (const asset of assets) {
-        store.run(
-          "INSERT INTO news_assets(subscription_id,asset_id,origin,json) VALUES (?,?,'watchlist',?)",
-          subscriptionId, asset.id, encodeJson(asset),
-        )
-      }
-      store.run("DELETE FROM news_interests WHERE subscription_id=? AND origin='explicit'", subscriptionId)
-      for (const interest of update.interests) {
-        store.run(
-          "INSERT INTO news_interests(subscription_id,topic_id,origin,json) VALUES (?,?,'explicit',?)",
-          subscriptionId, interest.topicId,
-          encodeJson({ ...interest, origin: "explicit", evidenceIds: [], lastObservedAt: now(), expiresAt: null }),
-        )
-      }
-      store.run("DELETE FROM news_exclusions WHERE subscription_id=?", subscriptionId)
-      for (const exclusion of new Set(update.exclusions)) {
-        store.run("INSERT INTO news_exclusions(subscription_id,topic_id) VALUES (?,?)", subscriptionId, exclusion)
-      }
-      // Corrections invalidate queued relevance before any later dispatch.
-      store.run("DELETE FROM news_deliveries WHERE subscription_id=? AND status='queued'", subscriptionId)
-      store.run("UPDATE news_subscriptions SET version=version+1,updated_at=? WHERE id=?", now(), subscriptionId)
-      return strictDecode(NewsInterestProfile, store.profile("settings"))
-    }))
-  })
-  const personalize = (text: string) => Effect.gen(function*() {
-    const profile = yield* attempt(() => strictDecode(NewsInterestProfile, store.profile("settings")))
-    const watch = /^\/(watch|unwatch) (okx|ibkr) ([^\s]{1,256})$/.exec(text)
-    const exclude = /^\/exclude ([A-Za-z0-9][A-Za-z0-9:._/-]{0,127})$/.exec(text)
-    if (text === "/reset") {
-      yield* updateInterests({ watchlist: [], interests: [], exclusions: [] })
-      yield* attempt(() => store.purgeInferredAndQueued())
-      return
-    }
-    if (!watch && !exclude) {
-      return yield* Effect.fail(newsFailure("NEWS_COMMAND", "Use /watch or /unwatch <okx|ibkr> <instrument-id>, /exclude <canonical topic-id>, or /reset"))
-    }
-    let watchlist = [...profile.watchlist]
-    let interests = profile.interests.filter(interest => interest.origin === "explicit")
-    const exclusions = [...profile.exclusions]
-    if (watch) {
-      const ref = yield* attempt(() => strictDecode(InstrumentRef, { venue: watch[2], id: watch[3] }))
-      const matches = (other: InstrumentRef) => other.venue === ref.venue && other.id === ref.id
-      if (watch[1] === "watch") {
-        if (!watchlist.some(matches)) watchlist.push(ref)
-      } else {
-        watchlist = watchlist.filter(other => !matches(other))
-        const removed = new Set(profile.assets.filter(asset => matches(asset.instrument)).map(asset => asset.id))
-        interests = interests.filter(interest => !interest.assetIds.some(asset => removed.has(asset)))
-      }
-    } else if (exclude && !exclusions.includes(exclude[1]!)) {
-      exclusions.push(exclude[1]!)
-    }
-    yield* updateInterests({
-      watchlist,
-      interests: interests.map(({ topicId, assetIds, reason }) => ({ topicId, assetIds, reason })),
-      exclusions,
+  const updateInterests = (input: unknown) =>
+    Effect.gen(function*() {
+      const update = yield* attempt(() =>
+        strictDecode(NewsInterestUpdate, input)
+      )
+      const resolved = update.watchlist.length === 0
+        ? []
+        : yield* deps.resolveAssets(update.watchlist)
+      const assets = yield* attempt(() => validateAssets(resolved))
+      return yield* attempt(() =>
+        store.transaction(() => {
+          store.subscription()
+          const permitted = new Set([
+            ...store
+              .all<{ asset_id: string }>(
+                "SELECT asset_id FROM news_assets WHERE subscription_id=? AND origin='holdings'",
+                subscriptionId,
+              )
+              .map(row => row.asset_id),
+            ...assets.map(asset => asset.id),
+          ])
+          for (const interest of update.interests) {
+            if (
+              interest.assetIds.length === 0
+              || interest.assetIds.some(asset => !permitted.has(asset))
+            ) {
+              throw newsFailure(
+                "NEWS_SCOPE",
+                "Explicit interests must reference verified holdings or watchlist assets",
+              )
+            }
+          }
+          store.run(
+            "DELETE FROM news_assets WHERE subscription_id=? AND origin='watchlist'",
+            subscriptionId,
+          )
+          for (const asset of assets) {
+            store.run(
+              "INSERT INTO news_assets(subscription_id,asset_id,origin,json) VALUES (?,?,'watchlist',?)",
+              subscriptionId,
+              asset.id,
+              encodeJson(asset),
+            )
+          }
+          store.run(
+            "DELETE FROM news_interests WHERE subscription_id=? AND origin='explicit'",
+            subscriptionId,
+          )
+          for (const interest of update.interests) {
+            store.run(
+              "INSERT INTO news_interests(subscription_id,topic_id,origin,json) VALUES (?,?,'explicit',?)",
+              subscriptionId,
+              interest.topicId,
+              encodeJson({
+                ...interest,
+                origin: "explicit",
+                evidenceIds: [],
+                lastObservedAt: now(),
+                expiresAt: null,
+              }),
+            )
+          }
+          store.run(
+            "DELETE FROM news_exclusions WHERE subscription_id=?",
+            subscriptionId,
+          )
+          for (const exclusion of new Set(update.exclusions)) {
+            store.run(
+              "INSERT INTO news_exclusions(subscription_id,topic_id) VALUES (?,?)",
+              subscriptionId,
+              exclusion,
+            )
+          }
+          // Corrections invalidate queued relevance before any later dispatch.
+          store.run(
+            "DELETE FROM news_deliveries WHERE subscription_id=? AND status='queued'",
+            subscriptionId,
+          )
+          store.run(
+            "UPDATE news_subscriptions SET version=version+1,updated_at=? WHERE id=?",
+            now(),
+            subscriptionId,
+          )
+          return strictDecode(NewsInterestProfile, store.profile("settings"))
+        })
+      )
     })
-  })
+  const personalize = (text: string) =>
+    Effect.gen(function*() {
+      const profile = yield* attempt(() =>
+        strictDecode(NewsInterestProfile, store.profile("settings"))
+      )
+      const watch = /^\/(watch|unwatch) (okx) ([^\s]{1,256})$/.exec(text)
+      const exclude = /^\/exclude ([A-Za-z0-9][A-Za-z0-9:._/-]{0,127})$/.exec(
+        text,
+      )
+      if (text === "/reset") {
+        yield* updateInterests({ watchlist: [], interests: [], exclusions: [] })
+        yield* attempt(() => store.purgeInferredAndQueued())
+        return
+      }
+      if (!watch && !exclude) {
+        return yield* Effect.fail(
+          newsFailure(
+            "NEWS_COMMAND",
+            "Use /watch or /unwatch okx <instrument-id>, /exclude <canonical topic-id>, or /reset",
+          ),
+        )
+      }
+      let watchlist = [...profile.watchlist]
+      let interests = profile.interests.filter(interest =>
+        interest.origin === "explicit"
+      )
+      const exclusions = [...profile.exclusions]
+      if (watch) {
+        const ref = yield* attempt(() =>
+          strictDecode(InstrumentRef, { venue: watch[2], id: watch[3] })
+        )
+        const matches = (other: InstrumentRef) =>
+          other.venue === ref.venue && other.id === ref.id
+        if (watch[1] === "watch") {
+          if (!watchlist.some(matches)) watchlist.push(ref)
+        } else {
+          watchlist = watchlist.filter(other => !matches(other))
+          const removed = new Set(
+            profile.assets.filter(asset => matches(asset.instrument)).map(
+              asset => asset.id,
+            ),
+          )
+          interests = interests.filter(interest =>
+            !interest.assetIds.some(asset => removed.has(asset))
+          )
+        }
+      } else if (exclude && !exclusions.includes(exclude[1]!)) {
+        exclusions.push(exclude[1]!)
+      }
+      yield* updateInterests({
+        watchlist,
+        interests: interests.map(({ topicId, assetIds, reason }) => ({
+          topicId,
+          assetIds,
+          reason,
+        })),
+        exclusions,
+      })
+    })
+  const pair = () =>
+    Effect.gen(function*() {
+      if (
+        (!config.personalAccount && !config.telegramOwnerId)
+        || !config.telegramWebhookSecret
+        || !/^[A-Za-z0-9_]{5,32}$/.test(config.telegramBotUsername)
+        || (config.personalAccount
+          && !/^[A-Za-z0-9_-]{22}$/.test(config.pairingPrefix ?? ""))
+      ) {
+        return yield* Effect.fail(
+          newsFailure(
+            "NEWS_SETUP",
+            "Configure the private Telegram bot and tenant pairing prefix before pairing",
+          ),
+        )
+      }
+      return yield* attempt(() => {
+        const row = store.subscription()
+        if (row.chat_id !== null) {
+          throw newsFailure(
+            "NEWS_ALREADY_PAIRED",
+            "This account is already linked to a private Telegram chat",
+          )
+        }
+        const code = randomBytes(24).toString("base64url"),
+          expiresAt = now() + 300_000
+        store.run(
+          "UPDATE news_subscriptions SET challenge_hash=?,challenge_expires=? WHERE id=?",
+          digest(code),
+          expiresAt,
+          subscriptionId,
+        )
+        const payload = config.personalAccount
+          ? `${config.pairingPrefix}_${code}`
+          : code
+        return {
+          code,
+          url: `https://t.me/${config.telegramBotUsername}?start=${payload}`,
+          expiresAt,
+        }
+      })
+    })
+  const voice: NewsService["voice"] = (sessionId, input, utterance) =>
+    Effect.gen(function*() {
+      yield* deps.authorize(sessionId)
+      const action = yield* attempt(() => strictDecode(NewsVoiceAction, input))
+      const text = yield* attempt(() =>
+        strictDecode(
+          Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4000)),
+          utterance,
+        )
+      )
+      const current = yield* attempt(() => store.view())
+      const question = newsVoiceConsentQuestion(
+        action,
+        text,
+        current.enabled && current.paired,
+      )
+      if (question) return { kind: "question", text: question } as const
+      if (
+        (!["watch", "unwatch", "subscribe"].includes(action.action) && action
+              .instruments
+              .length !== 0)
+        || (action.action !== "mute" && action.minutes !== null)
+        || (["watch", "unwatch"].includes(action.action)
+          && action.instruments.length === 0)
+      ) {
+        return yield* Effect.fail(
+          newsFailure(
+            "NEWS_VOICE_SCHEMA",
+            "News action fields do not match the requested operation",
+          ),
+        )
+      }
+      if (
+        action.action === "watch" || action.action === "unwatch" || (action
+              .action === "subscribe" && action.instruments.length > 0)
+      ) {
+        const profile = yield* attempt(() =>
+          strictDecode(NewsInterestProfile, store.profile("settings"))
+        )
+        const matches = (ref: InstrumentRef) =>
+          action.instruments.some(other =>
+            other.venue === ref.venue && other.id === ref.id
+          )
+        const watchlist = action.action !== "unwatch"
+          ? [
+            ...profile.watchlist.filter(ref => !matches(ref)),
+            ...action.instruments,
+          ]
+          : profile.watchlist.filter(ref => !matches(ref))
+        const removed = new Set(
+          profile.assets.filter(asset => matches(asset.instrument)).map(asset =>
+            asset.id
+          ),
+        )
+        yield* updateInterests({
+          watchlist,
+          interests: profile
+            .interests
+            .filter(interest =>
+              interest.origin === "explicit"
+              && (action.action !== "unwatch" || !interest
+                .assetIds
+                .some(id => removed.has(id)))
+            )
+            .map(({ topicId, assetIds, reason }) => ({
+              topicId,
+              assetIds,
+              reason,
+            })),
+          exclusions: profile.exclusions,
+        })
+      }
+      if (action.action === "watch" || action.action === "unwatch") {
+        return {
+          kind: "text",
+          text: action.action === "watch"
+            ? "News watchlist updated using verified assets."
+            : "Assets removed from your news watchlist.",
+        } as const
+      }
+      if (
+        action.action === "pair"
+        || ((action.action === "subscribe" || action.action === "research_on")
+          && !current.paired)
+      ) {
+        if (current.paired) {
+          return {
+            kind: "text",
+            text:
+              "Telegram is already linked. Say subscribe to news to enable delivery.",
+          } as const
+        }
+        const handoff = yield* pair()
+        return yield* attempt(() =>
+          strictDecode(AssistantResponse, {
+            kind: "telegram_pairing",
+            url: handoff.url,
+            expiresAt: handoff.expiresAt,
+            text:
+              "Open Telegram on your phone and tap Start to link this account. Linking does not subscribe you. After linking, say subscribe to news; research personalization requires a separate explicit opt-in.",
+          })
+        )
+      }
+      if (action.action === "reset") {
+        yield* personalize("/reset")
+        return {
+          kind: "text",
+          text:
+            "News interests and inferred personalization cleared. Delivery and research consent are unchanged.",
+        } as const
+      }
+      yield* updateSubscription({
+        enabled: action.action === "unsubscribe"
+          ? false
+          : ["subscribe", "research_on"].includes(action.action)
+          ? true
+          : current.enabled,
+        researchConsent: action.action === "research_on"
+          ? true
+          : action.action === "research_off"
+          ? false
+          : current.researchConsent,
+        mutedUntil: action.action === "mute"
+          ? now() + (action.minutes ?? 60) * 60_000
+          : current.mutedUntil,
+        quietHours: current.quietHours,
+      })
+      const responses = {
+        subscribe:
+          "News subscribed using your verified holdings and explicit watchlist. Research personalization needs separate consent.",
+        unsubscribe:
+          "News delivery stopped; queued and inferred news personalization cleared.",
+        mute: "News delivery muted.",
+        research_on:
+          "News subscribed with research personalization enabled. Only canonical research facts are used, never recordings or analytics.",
+        research_off:
+          "Research personalization disabled and its evidence cleared.",
+      }
+      return { kind: "text", text: responses[action.action] } as const
+    })
+  const linkedChatId = () => attempt(() => store.subscription().chat_id)
+  const detachTelegram = (chatId: string) =>
+    attempt(() =>
+      store.transaction(() => {
+        if (!/^[1-9][0-9]*$/.test(chatId)) {
+          throw newsFailure(
+            "NEWS_CHAT_ID",
+            "Expected a verified private numeric Telegram chat",
+          )
+        }
+        const row = store.subscription()
+        if (row.chat_id !== chatId) return
+        store.run(
+          "UPDATE news_subscriptions SET enabled=0,research_consent=0,chat_id=NULL,challenge_hash=NULL,challenge_expires=NULL,consent_version=consent_version+1,version=version+1,updated_at=? WHERE id=?",
+          now(),
+          subscriptionId,
+        )
+        store.purgeInferredAndQueued()
+      })
+    )
   const inbox = (sessionId: string) =>
     deps.authorize(sessionId).pipe(
       Effect.andThen(attempt(() =>
@@ -368,34 +695,7 @@ function createSubscriberNews(
       }
       if (path === "/v1/news/subscription/pair" && method === "POST") {
         yield* attempt(() => strictDecode(Empty, body))
-        if (
-          !config.telegramOwnerId
-          || !config.telegramWebhookSecret
-          || !/^[A-Za-z0-9_]{5,32}$/.test(config.telegramBotUsername)
-        ) {
-          return yield* Effect.fail(
-            newsFailure(
-              "NEWS_SETUP",
-              "Configure Telegram owner ID, webhook secret and bot username before pairing",
-            ),
-          )
-        }
-        return yield* attempt(() => {
-          store.subscription()
-          const code = randomBytes(24).toString("base64url"),
-            expiresAt = now() + 300_000
-          store.run(
-            "UPDATE news_subscriptions SET challenge_hash=?,challenge_expires=? WHERE id=?",
-            digest(code),
-            expiresAt,
-            subscriptionId,
-          )
-          return {
-            code,
-            url: `https://t.me/${config.telegramBotUsername}?start=${code}`,
-            expiresAt,
-          }
-        })
+        return yield* pair()
       }
       if (path === "/v1/news/interests") {
         if (method === "GET") {
@@ -495,15 +795,28 @@ function createSubscriberNews(
           newsFailure("NEWS_WEBHOOK_AUTH", "Invalid Telegram webhook secret"),
         )
       }
-      const { update, message, callback, chatId, senderId } = yield* attempt(() =>
-        telegramEnvelope(body)
+      const { update, message, callback, chatId, senderId } = yield* attempt(
+        () => telegramEnvelope(body),
       )
-      const expectedId = subscriptionId === legacySubscriptionId
+      const linked = yield* linkedChatId()
+      const expectedId = config.personalAccount
+        ? linked
+        : subscriptionId === legacySubscriptionId
         ? config.telegramOwnerId
         : subscriptionId.slice("telegram:".length)
-      if (senderId !== expectedId) {
+      if (
+        (expectedId !== null && senderId !== expectedId)
+        || (config.personalAccount
+          && linked === null
+          && (callback || typeof message?.text !== "string" || !message
+            .text
+            .startsWith("/start ")))
+      ) {
         return yield* Effect.fail(
-          newsFailure("NEWS_WEBHOOK_OWNER", "Telegram sender does not own this subscription"),
+          newsFailure(
+            "NEWS_WEBHOOK_OWNER",
+            "Telegram sender does not own this subscription",
+          ),
         )
       }
       const fresh = yield* attempt(() => {
@@ -519,24 +832,63 @@ function createSubscriberNews(
       if (!fresh) return { ok: true } as const
       const text = typeof message?.text === "string" ? message.text : ""
       if (text.length > 512) {
-        return yield* Effect.fail(newsFailure("NEWS_COMMAND", "News commands are limited to 512 characters"))
+        return yield* Effect.fail(
+          newsFailure(
+            "NEWS_COMMAND",
+            "News commands are limited to 512 characters",
+          ),
+        )
       }
-      const start = /^\/start ([A-Za-z0-9_-]{32})$/.exec(text)
-      if (text.startsWith("/start ") && (
-        !start || subscriptionId !== legacySubscriptionId
-        || senderId !== config.telegramOwnerId
-      )) {
-        return yield* Effect.fail(newsFailure("NEWS_PAIR_INVALID", "Only the configured owner can redeem an owner pairing challenge"))
+      const payload = text.startsWith("/start ") ? text.slice(7) : ""
+      const prefix = `${config.pairingPrefix ?? ""}_`
+      const challenge = config.personalAccount && payload.startsWith(prefix)
+        ? payload.slice(prefix.length)
+        : payload
+      const start = /^[A-Za-z0-9_-]{32}$/.test(challenge) && (!config
+          .personalAccount || (/^[A-Za-z0-9_-]{22}$/
+            .test(config.pairingPrefix ?? "") && payload
+            .startsWith(prefix)))
+        ? challenge
+        : null
+      if (
+        text.startsWith("/start ")
+        && (!start || subscriptionId !== legacySubscriptionId || (!config
+          .personalAccount && senderId !== config.telegramOwnerId))
+      ) {
+        return yield* Effect.fail(
+          newsFailure(
+            "NEWS_PAIR_INVALID",
+            "Invalid pairing challenge or tenant prefix",
+          ),
+        )
       }
       if (start) {
         yield* attempt(() =>
           store.transaction(() => {
             const row = store.subscription()
+            if (row.chat_id !== null) {
+              throw newsFailure(
+                "NEWS_PAIR_INVALID",
+                "This account is already linked; a challenge cannot transfer it",
+              )
+            }
+            if (
+              store.get<{ id: string }>(
+                "SELECT id FROM news_subscriptions WHERE chat_id=? AND id<>?",
+                chatId,
+                subscriptionId,
+              )
+            ) {
+              throw newsFailure(
+                "NEWS_PAIR_INVALID",
+                "This private chat is already linked to another subscription",
+              )
+            }
             if (
               row.challenge_hash === null
               || row.challenge_expires === null
               || row.challenge_expires <= now()
-              || !secretMatches(digest(start[1]!), row.challenge_hash)
+              || !secretMatches(digest(start), row.challenge_hash)
             ) {
               throw newsFailure(
                 "NEWS_PAIR_INVALID",
@@ -554,20 +906,33 @@ function createSubscriberNews(
         return { ok: true } as const
       }
       if (text === "/start") {
-        yield* attempt(() => store.transaction(() => {
-          const row = store.subscription()
-          if (row.chat_id !== null && row.chat_id !== chatId) {
-            throw newsFailure("NEWS_PAIR_INVALID", "This subscription is linked to another private chat")
-          }
-          if (row.chat_id === null) {
-            store.run(
-              "UPDATE news_subscriptions SET chat_id=?,version=version+1,updated_at=? WHERE id=?",
-              chatId,
-              now(),
-              subscriptionId,
-            )
-          }
-        }))
+        if (config.personalAccount && linked === null) {
+          return yield* Effect.fail(
+            newsFailure(
+              "NEWS_PAIR_REQUIRED",
+              "Use the single-use phone handoff to link this account first",
+            ),
+          )
+        }
+        yield* attempt(() =>
+          store.transaction(() => {
+            const row = store.subscription()
+            if (row.chat_id !== null && row.chat_id !== chatId) {
+              throw newsFailure(
+                "NEWS_PAIR_INVALID",
+                "This subscription is linked to another private chat",
+              )
+            }
+            if (row.chat_id === null) {
+              store.run(
+                "UPDATE news_subscriptions SET chat_id=?,version=version+1,updated_at=? WHERE id=?",
+                chatId,
+                now(),
+                subscriptionId,
+              )
+            }
+          })
+        )
         return { ok: true } as const
       }
       const row = yield* attempt(() => store.subscription())
@@ -613,9 +978,16 @@ function createSubscriberNews(
           quietHours: current.quietHours,
         })
       } else if (callback) {
-        if (typeof callback.data !== "string" || callback.data.length > 64
-          || typeof callback.id !== "string" || callback.id.length === 0 || callback.id.length > 256) {
-          return yield* Effect.fail(newsFailure("NEWS_CALLBACK", "Invalid news callback"))
+        if (
+          typeof callback.data !== "string" || callback
+              .data
+              .length > 64 || typeof callback.id !== "string" || callback
+              .id
+              .length === 0 || callback.id.length > 256
+        ) {
+          return yield* Effect.fail(
+            newsFailure("NEWS_CALLBACK", "Invalid news callback"),
+          )
         }
         const data = typeof callback.data === "string" ? callback.data : ""
         if (data.startsWith("read:")) {
@@ -653,7 +1025,7 @@ function createSubscriberNews(
                 current.enabled
                   ? "enabled"
                   : "disabled"
-              }. /watch <okx|ibkr> <id>; /unsubscribe stops delivery.`
+              }. /watch okx <id>; /unsubscribe stops delivery.`
               : "Saved",
           )
         }
@@ -661,7 +1033,7 @@ function createSubscriberNews(
         return yield* Effect.fail(
           newsFailure(
             "NEWS_COMMAND",
-            "Use /start, /watch <okx|ibkr> <instrument-id>, /unwatch, /exclude <topic-id>, /reset, /subscribe, /unsubscribe or /mute; no trading or chat replies",
+            "Use /start, /watch okx <instrument-id>, /unwatch, /exclude <topic-id>, /reset, /subscribe, /unsubscribe or /mute; no trading or chat replies",
           ),
         )
       }
@@ -931,6 +1303,9 @@ function createSubscriberNews(
     searchNews,
     recordResearchEvidence,
     readiness,
+    voice,
+    linkedChatId,
+    detachTelegram,
   }
 }
 
@@ -939,59 +1314,111 @@ export function createNews(deps: NewsDependencies): NewsService {
   const now = deps.now ?? (() => Effect.runSync(Clock.currentTimeMillis))
   const owner = createSubscriberNews(deps, legacySubscriptionId)
   const store = createNewsStore(deps.db, now)
-  const subscriber = (scope: string) => scope === legacySubscriptionId
-    ? owner
-    : createSubscriberNews({
-      ...deps,
-      holdings: () => Effect.succeed({ assets: [], verifiedAt: now() }),
-    }, scope)
-  const webhook: NewsService["webhook"] = (headers, body) => Effect.gen(function*() {
-    if (!deps.config.telegramWebhookSecret.trim() || !secretMatches(
-      headers.get("x-telegram-bot-api-secret-token") ?? "",
-      deps.config.telegramWebhookSecret,
-    )) {
-      return yield* Effect.fail(newsFailure("NEWS_WEBHOOK_AUTH", "Invalid Telegram webhook secret"))
-    }
-    const { senderId } = yield* attempt(() => telegramEnvelope(body))
-    const scope = senderId === deps.config.telegramOwnerId
-      ? legacySubscriptionId
-      : `telegram:${senderId}`
-    return yield* subscriber(scope).webhook(headers, body)
-  })
-  const tick: NewsService["tick"] = () => Effect.gen(function*() {
-    if (!deps.config.cronToken.trim()) {
-      return { status: "disabled", searched: 0, accepted: 0 }
-    }
-    const bucket = Math.floor(now() / 60_000)
-    const subscriptions = yield* attempt(() => store.all<{ id: string }>(
-      "SELECT s.id FROM news_subscriptions s LEFT JOIN news_jobs j ON j.subscription_id=s.id WHERE s.enabled=1 AND NOT EXISTS (SELECT 1 FROM news_jobs current WHERE current.subscription_id=s.id AND current.bucket=?) GROUP BY s.id ORDER BY COALESCE(MAX(j.bucket),-1),s.updated_at,s.id LIMIT 5",
-      bucket,
-    ))
-    if (subscriptions.length === 0) {
-      const state = yield* attempt(() => ({
-        enabled: store.get<{ n: number }>("SELECT COUNT(*) AS n FROM news_subscriptions WHERE enabled=1")!.n,
-        busy: store.get<{ n: number }>(
-          "SELECT COUNT(*) AS n FROM news_jobs j JOIN news_subscriptions s ON s.id=j.subscription_id WHERE s.enabled=1 AND j.status='running' AND j.expires_at>?",
-          now(),
-        )!.n > 0,
-      }))
-      return { status: state.enabled === 0 ? "disabled" : state.busy ? "busy" : "replayed", searched: 0, accepted: 0 }
-    }
-    let searched = 0, accepted = 0, status = "empty"
-    let failure: NewsError | undefined
-    for (const subscription of subscriptions) {
-      const result = yield* subscriber(subscription.id).tick().pipe(
-        Effect.catch(error => {
-          failure ??= error
-          return Effect.succeed({ status: "failed", searched: 0, accepted: 0 })
-        }),
+  const subscriber = (scope: string) =>
+    scope === legacySubscriptionId
+      ? owner
+      : createSubscriberNews({
+        ...deps,
+        holdings: () => Effect.succeed({ assets: [], verifiedAt: now() }),
+      }, scope)
+  const detachTelegram: NewsService["detachTelegram"] = chatId =>
+    Effect.gen(function*() {
+      if (!/^[1-9][0-9]*$/.test(chatId)) {
+        return yield* Effect.fail(
+          newsFailure(
+            "NEWS_CHAT_ID",
+            "Expected a verified private numeric Telegram chat",
+          ),
+        )
+      }
+      const scopes = yield* attempt(() =>
+        store.all<{ id: string }>(
+          "SELECT id FROM news_subscriptions WHERE chat_id=?",
+          chatId,
+        )
       )
-      searched += result.searched
-      accepted += result.accepted
-      if (subscriptions.length === 1 || result.status === "completed") status = result.status
-    }
-    if (failure) return yield* Effect.fail(failure)
-    return { status, searched, accepted }
-  })
-  return { ...owner, webhook, tick }
+      for (const scope of scopes) {
+        yield* subscriber(scope.id).detachTelegram(chatId)
+      }
+    })
+  const webhook: NewsService["webhook"] = (headers, body) =>
+    Effect.gen(function*() {
+      if (
+        !deps.config.telegramWebhookSecret.trim() || !secretMatches(
+          headers.get("x-telegram-bot-api-secret-token") ?? "",
+          deps.config.telegramWebhookSecret,
+        )
+      ) {
+        return yield* Effect.fail(
+          newsFailure("NEWS_WEBHOOK_AUTH", "Invalid Telegram webhook secret"),
+        )
+      }
+      const { senderId } = yield* attempt(() => telegramEnvelope(body))
+      if (deps.config.personalAccount) {
+        return yield* owner.webhook(headers, body)
+      }
+      const scope = senderId === deps.config.telegramOwnerId
+        ? legacySubscriptionId
+        : `telegram:${senderId}`
+      return yield* subscriber(scope).webhook(headers, body)
+    })
+  if (deps.config.personalAccount) return { ...owner, webhook }
+  const tick: NewsService["tick"] = () =>
+    Effect.gen(function*() {
+      if (!deps.config.cronToken.trim()) {
+        return { status: "disabled", searched: 0, accepted: 0 }
+      }
+      const bucket = Math.floor(now() / 60_000)
+      const subscriptions = yield* attempt(() =>
+        store.all<{ id: string }>(
+          "SELECT s.id FROM news_subscriptions s LEFT JOIN news_jobs j ON j.subscription_id=s.id WHERE s.enabled=1 AND NOT EXISTS (SELECT 1 FROM news_jobs current WHERE current.subscription_id=s.id AND current.bucket=?) GROUP BY s.id ORDER BY COALESCE(MAX(j.bucket),-1),s.updated_at,s.id LIMIT 5",
+          bucket,
+        )
+      )
+      if (subscriptions.length === 0) {
+        const state = yield* attempt(() => ({
+          enabled: store
+            .get<{ n: number }>(
+              "SELECT COUNT(*) AS n FROM news_subscriptions WHERE enabled=1",
+            )!
+            .n,
+          busy: store.get<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM news_jobs j JOIN news_subscriptions s ON s.id=j.subscription_id WHERE s.enabled=1 AND j.status='running' AND j.expires_at>?",
+            now(),
+          )!
+            .n > 0,
+        }))
+        return {
+          status: state.enabled === 0
+            ? "disabled"
+            : state.busy
+            ? "busy"
+            : "replayed",
+          searched: 0,
+          accepted: 0,
+        }
+      }
+      let searched = 0, accepted = 0, status = "empty"
+      let failure: NewsError | undefined
+      for (const subscription of subscriptions) {
+        const result = yield* subscriber(subscription.id).tick().pipe(
+          Effect.catch(error => {
+            failure ??= error
+            return Effect.succeed({
+              status: "failed",
+              searched: 0,
+              accepted: 0,
+            })
+          }),
+        )
+        searched += result.searched
+        accepted += result.accepted
+        if (
+          subscriptions.length === 1 || result.status === "completed"
+        ) status = result.status
+      }
+      if (failure) return yield* Effect.fail(failure)
+      return { status, searched, accepted }
+    })
+  return { ...owner, webhook, tick, detachTelegram }
 }

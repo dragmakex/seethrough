@@ -9,11 +9,6 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
-  createAdapter as createIbkr,
-  createMarketData as createIbkrMarket,
-  createSqliteIbkrStore,
-} from "../../packages/connectors/ibkr/src/index"
-import {
   createAdapter as createOkx,
   createMarketData as createOkxMarket,
   createUsdConversion,
@@ -33,17 +28,25 @@ import type {
   Presentation,
 } from "../../packages/contracts/src/research"
 import { createApplication } from "./application"
-import { createAuthentication } from "./auth"
+import { type Authentication, createAuthentication } from "./auth"
 import { createEvents, type EventsAdapter } from "./events"
 import { createHttpApi } from "./http"
 import { createModel } from "./model"
-import { createNews, NewsError, newsMigrations } from "./news/service"
+import {
+  createNews,
+  NewsError,
+  newsMigrations,
+  type NewsService,
+} from "./news/service"
 import { createPolicy } from "./policy"
 import { createResearch } from "./research"
 import { createStore, type TradingStore } from "./store"
 import { createStt } from "./stt"
+import { attachPersonalAccounts } from "./tenants"
 
 export interface RuntimeResources {
+  readonly auth: Authentication
+  readonly news: NewsService
   readonly events: EventsAdapter
   readonly handler: (request: Request) => Promise<Response>
   readonly origins: ReadonlySet<string>
@@ -229,23 +232,8 @@ export const makeRuntime = (
       })
     }
     const okx = createOkx(okxConfig)
-    const ibkrConfig = {
-      host: env.IBKR_HOST || "127.0.0.1",
-      port: Number(env.IBKR_PORT || 4002),
-      clientId: Number(env.IBKR_CLIENT_ID || 17),
-      accountId: env.IBKR_ACCOUNT ?? "",
-      paperVerified: env.IBKR_PAPER_VERIFIED === "true",
-      readWriteVerified: env.IBKR_READ_WRITE_VERIFIED === "true",
-    }
-    const ibkrDependencies = createSqliteIbkrStore(store.db, {
-      accountId: ibkrConfig.accountId,
-      clientId: ibkrConfig.clientId,
-    })
-    const ibkr = createIbkr(ibkrConfig, ibkrDependencies)
-    const brokers: ReadonlyMap<string, BrokerAdapter> = new Map([["okx", okx], [
-      "ibkr",
-      ibkr,
-    ]])
+    const personal = !!env.PERSONAL_ACCOUNT_ID
+    const brokers = new Map<string, BrokerAdapter>([["okx", okx]])
     for (const [venue, broker] of brokers) {
       const registered = Effect.succeed(broker)
       yield* Effect.acquireRelease(
@@ -258,10 +246,10 @@ export const makeRuntime = (
         })
       ))
     }
-    const markets: ReadonlyMap<string, MarketDataService> = new Map([[
+    const markets = new Map<string, MarketDataService>([[
       "okx",
       createOkxMarket(okxConfig),
-    ], ["ibkr", createIbkrMarket(ibkrConfig, ibkrDependencies)]])
+    ]])
     const conversion = createUsdConversion(okxConfig)
     const policy = createPolicy({
       store,
@@ -369,6 +357,8 @@ export const makeRuntime = (
         telegramWebhookSecret: env.TELEGRAM_WEBHOOK_SECRET ?? "",
         telegramOwnerId: env.TELEGRAM_OWNER_USER_ID ?? "",
         telegramBotUsername: env.TELEGRAM_BOT_USERNAME ?? "",
+        personalAccount: personal,
+        ...(personal ? { pairingPrefix: env.PERSONAL_ACCOUNT_ID! } : {}),
       },
       authorize: sessionId =>
         auth.authorize(sessionId).pipe(
@@ -394,6 +384,10 @@ export const makeRuntime = (
       propose: policy.propose,
       setAlert: policy.setAlert,
       searchNews: news.searchNews,
+      manageNews: (session, action, utterance) =>
+        news.voice(session, action, utterance).pipe(
+          Effect.mapError(platformFailure),
+        ),
       now,
       runtimePrompt: prompt,
     })
@@ -461,7 +455,9 @@ export const makeRuntime = (
       value => Effect.sync(() => value.close()),
     )
     const pairing = yield* auth.issuePairing()
-    return {
+    const core: RuntimeResources = {
+      auth,
+      news,
       handler: http.handler,
       events,
       origins,
@@ -476,6 +472,9 @@ export const makeRuntime = (
         )
       },
     }
+    return personal
+      ? core
+      : yield* attachPersonalAccounts(core, env, makeRuntime)
   })
 export const runtimeLayer = (
   env: Readonly<Record<string, string | undefined>>,

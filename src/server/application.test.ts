@@ -71,7 +71,7 @@ test("an in-flight assistant cannot race a second request, new review or capture
     const first = yield* Effect.forkChild(
       app.respond("owner", {
         text: "Holdings",
-        venue: "ibkr",
+        venue: "okx",
         requestId: "first",
       }),
     )
@@ -80,7 +80,7 @@ test("an in-flight assistant cannot race a second request, new review or capture
       (yield* Effect.exit(app
         .respond("owner", {
           text: "Other",
-          venue: "ibkr",
+          venue: "okx",
           requestId: "second",
         })))
         ._tag,
@@ -93,7 +93,7 @@ test("an in-flight assistant cannot race a second request, new review or capture
       (yield* Effect.exit(app
         .propose("owner", {
           kind: "cancel",
-          instrument: { venue: "ibkr", id: "contract" },
+          instrument: { venue: "okx", id: "BTC-USDT" },
           venueOrderId: "17",
         })))
         ._tag,
@@ -109,7 +109,7 @@ test("an in-flight assistant cannot race a second request, new review or capture
       (yield* Effect.exit(app
         .respond("owner", {
           text: "Other",
-          venue: "ibkr",
+          venue: "okx",
           requestId: "third",
         })))
         ._tag,
