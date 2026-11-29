@@ -103,6 +103,9 @@ test("native graph creates a placeholder, awaits each real image call, and check
     expect(nonImages.filter(container => container.isEventCapture === 1))
       .toHaveLength(1)
     expect(nonImages.length).toBeLessThanOrEqual(8)
+    expect(page.textObject?.every(container => container.textColor === 4)).toBe(
+      true,
+    )
     expect(page.imageObject?.length ?? 0).toBeLessThanOrEqual(4)
     expect(page.containerTotalNum).toBe(
       nonImages.length + (page.imageObject?.length ?? 0),

@@ -71,7 +71,7 @@ Server (`src/server`):
 
 - Personal users register their own OKX global-demo API credentials in setup, either on the even App phone surface or a normal browser. Credentials are validated then AES-256-GCM encrypted under the server-only `PERSONAL_ACCOUNTS_KEY`; per-user broker/policy/news runtimes and SQLite files stay isolated beneath `DATA_DIR/users/<id>`. A prefixed token chooses a tenant for every HTTP and WebSocket request.
 - The native home has Speak / Speak (phone mic) only. Speech routes from a selected-instrument utterance to venue-scoped research, chart, news or an immutable default-NO trade proposal; ambiguous venue/instrument is a clarification, not a guessed write. Results retain Back and a separate phone handoff for Telegram linking. Voice-managed subscription and opt-in research personalization never bypass bot Start, separate consent or tap-confirmed broker authorization.
-- Native startup previously produced zero-ink lens output because text containers left `textColor` unset. Explicit green `textColor: 15` is now applied at the native display boundary; official simulator 0.9.5 renders readable initial phone-setup instructions at 576×288. No paired-account, voice STT, physical-device or hardware acceptance is asserted by that screenshot.
+- Native startup previously produced zero-ink lens output because text containers left `textColor` unset. Explicit green `textColor: 4` is applied at the native display boundary (the SDK's documented native maximum); official simulator 0.9.5 renders readable initial phone-setup instructions at 576×288. No paired-account, voice STT, physical-device or hardware acceptance is asserted by that screenshot.
 
 G2 (`apps/g2`):
 

@@ -234,6 +234,7 @@ function fixture(
     PERSONAL_ACCOUNTS_KEY: options.noKey ? undefined : master,
     PERSONAL_ACCOUNTS_LIMIT: String(options.limit ?? 100),
     NODE_ENV: options.production ? "production" : "test",
+    PUBLIC_ORIGIN: options.production ? "https://glasses.example" : undefined,
     OKX_API_KEY: "operator-key",
     OKX_API_SECRET: "operator-secret",
     OKX_API_PASSPHRASE: "operator-phrase",
@@ -431,6 +432,18 @@ test("setup requires the master key and production HTTPS origins", async () => {
   }
   const trusted = await production.connect(secure, "first")
   expect(trusted.status).toBe(200)
+  const proxied = new Request("http://127.0.0.1:3000/v1/connect/okx", {
+    method: "POST",
+    headers: {
+      origin: "https://glasses.example",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(credentials("second")),
+  })
+  secure.source.set(proxied, "127.0.0.1")
+  const behindTlsProxy = await secure.handler(proxied)
+  expect(await behindTlsProxy.json()).not.toMatchObject({ code: "PERMISSION" })
+  expect(behindTlsProxy.status).toBe(200)
 })
 
 test("gateway routes two personal accounts independently and rejects forged identities", async () => {

@@ -373,8 +373,9 @@ export const attachPersonalAccounts = (
           }
           if (
             env.NODE_ENV === "production"
-            && (new URL(request.url).protocol !== "https:" || new URL(origin)
-                  .protocol !== "https:")
+            && (!env.PUBLIC_ORIGIN
+              || new URL(env.PUBLIC_ORIGIN).protocol !== "https:"
+              || new URL(origin).protocol !== "https:")
           ) {
             return yield* failure(
               "PERMISSION",
