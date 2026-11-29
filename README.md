@@ -4,7 +4,7 @@
 
 - **Website:** one brand-kit page explaining features and installation. No browser login, dashboard or trading controls.
 - **Glasses:** account/PnL/positions/orders, exact instruments and options, grounded research/charts, bounded speech, alerts, default-NO reviews and actual receipts.
-- **Telegram:** separately opted-in cited asset news. Never trading authority or a general chat reader.
+- **Telegram:** multiple private subscribers, each with their own watchlist, personalized cited news, inbox and delivery controls. Explicit opt-in; never trading authority, shared portfolio access or a general chat reader.
 - **Backend:** Bun + Effect 4, private STT, one configured Swiss AI model, IBKR PAPER/OKX demo connectors, SQLite policy/approvals/profile/inbox/outbox.
 
 ## Setup

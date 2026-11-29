@@ -143,15 +143,17 @@ Verify on a real Beta install: microphone denial, five-minute phone lock, resume
 
 ## 6. Configure optional SeeThrough News
 
-News is independent from trading and disabled by default. Pairing a device, pairing a bot or doing research never subscribes the owner.
+News is independent from trading and disabled by default. Each private Telegram user has a separate subscription, watchlist, interest profile, inbox, mute state and delivery quota. Starting the bot does not subscribe or enable research-history inference.
 
-1. Configure the actual bot token, username, numeric owner ID, webhook secret, Brave key and permitted source hosts. The webhook accepts only that owner's private chat and validates Telegram's secret header.
+1. Configure the actual bot token, username, webhook secret, Brave key and permitted source hosts. `TELEGRAM_OWNER_USER_ID` optionally binds the existing G2 owner's news to their private chat; it is not an allowlist for other subscribers. The webhook validates Telegram's secret header and accepts only matching private sender/chat identities.
 2. Register `https://your-actual-dns-name/v1/telegram/webhook` through Telegram's `setWebhook`, including the same `secret_token`. Keep the token-bearing Bot API URL and secret in a mode-0600 curl config/request file, not shell history, process arguments or public logs. Verify Telegram's actual response; deployment does not register it automatically. See [Telegram setWebhook](https://core.telegram.org/bots/api#setwebhook).
-3. On glasses open **News → Settings** and request bot pairing. Open the one-use Telegram link through the setup handoff and start the private chat. Pairing is not subscription.
-4. Separately opt in on glasses or send `/subscribe` in the already paired owner chat. Manage verified watchlist/interests/exclusions, optional research-derived personalization, quiet hours, mute/reset/unsubscribe on glasses. Telegram also supports `/unsubscribe` and `/mute 60`; it has no trading commands or general chat reader/replies.
+3. For the existing G2 owner, open **News → Settings**, request bot pairing, and open the single-use link through setup. Only the configured owner may consume that challenge. Pairing is not subscription.
+4. Other users open the bot and send `/start`, then add genuine instruments with `/watch okx BTC-USDT` or `/watch ibkr <contract-id>`, and explicitly send `/subscribe`. `/unwatch <venue> <instrument-id>`, `/exclude <canonical-topic-id>`, `/reset`, `/mute 60` and `/unsubscribe` affect only the sender. These structured settings are not a chat reader or trading commands. New subscribers receive only watchlist-personalized cited news, never the owner's holdings, research history, sessions or broker access. The authenticated G2 owner keeps separate research-personalization consent and settings.
 5. Set `NEWS_ENABLED=true` only after provider/source setup and explicit subscription. Recreate the app with the protected env file.
 6. Create root-owned `/etc/headsup/news-curl.conf` (0600) with `header = "Authorization: Bearer ACTUAL_NEWS_CRON_TOKEN"`. Use the same secret as the app; never publish this file.
 7. Install `infra/app/news.cron` as `/etc/cron.d/headsup-news`, root-owned mode 0644. It calls the DB-owning process on host loopback every minute; it is not a second application worker or GitHub scheduler.
+
+The minute scheduler visits a bounded, fair batch of enabled subscriptions. Jobs and result commits are keyed by subscription and minute, with per-user timeouts and send quotas. A failing subscriber does not stop the remaining batch; ambiguous deliveries remain UNKNOWN. Schema migration preserves the previous `owner-news` subscription, its jobs and delivery state. Back up SQLite before upgrading.
 
 No matching articles means no fabricated story. Search/model results are validated before the shared G2 inbox and Telegram outbox are committed. Capture a genuine Telegram `message_id` and the same persisted story on active glasses before claiming delivery. API acceptance is not proof of phone notification display or reading. Ambiguous sends remain UNKNOWN across restart and are never blindly resent.
 

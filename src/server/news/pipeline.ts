@@ -23,7 +23,6 @@ import {
   type DeliveryRow,
   type NewsStore,
   type StoryRow,
-  subscriptionId,
 } from "./store"
 
 const prompt =
@@ -62,6 +61,7 @@ export interface PipelineDeps {
 export function createPipeline(
   { store, adapters, model, prompt: runtimePrompt, now, id }: PipelineDeps,
 ) {
+  const subscriptionId = store.subscriptionId
   const cachedSearch = (query: string, assetIds: readonly string[]) =>
     Effect.gen(function*() {
       const bucket = Math.floor(now() / 60_000),
@@ -109,7 +109,8 @@ export function createPipeline(
             // Include ambiguous transmissions in the quota: they may already be on the phone.
             const quota = store
               .get<{ n: number }>(
-                "SELECT COUNT(*) AS n FROM news_deliveries WHERE chat_id=? AND started_at>? AND status IN ('sent','unknown','transmitting')",
+                "SELECT COUNT(*) AS n FROM news_deliveries WHERE subscription_id=? AND chat_id=? AND started_at>? AND status IN ('sent','unknown','transmitting')",
+                subscriptionId,
                 subscription.chat_id,
                 now() - 3_600_000,
               )!
@@ -124,9 +125,10 @@ export function createPipeline(
             if (!row) return null
             const changed = store
               .run(
-                "UPDATE news_deliveries SET status='transmitting',started_at=?,updated_at=? WHERE id=? AND status='queued'",
+                "UPDATE news_deliveries SET status='transmitting',started_at=?,updated_at=? WHERE subscription_id=? AND id=? AND status='queued'",
                 now(),
                 now(),
+                subscriptionId,
                 row.id,
               )
               .changes
@@ -143,16 +145,18 @@ export function createPipeline(
         yield* attempt(() => {
           if (outcome.status === "retry") {
             store.run(
-              "UPDATE news_deliveries SET status='queued',next_at=?,updated_at=?,started_at=NULL WHERE id=? AND status='transmitting'",
+              "UPDATE news_deliveries SET status='queued',next_at=?,updated_at=?,started_at=NULL WHERE subscription_id=? AND id=? AND status='transmitting'",
               now() + (outcome.retryAfter ?? 60) * 1000,
               now(),
+              subscriptionId,
               delivery.id,
             )
           } else {store.run(
-              "UPDATE news_deliveries SET status=?,message_id=?,updated_at=? WHERE id=? AND status='transmitting'",
+              "UPDATE news_deliveries SET status=?,message_id=?,updated_at=? WHERE subscription_id=? AND id=? AND status='transmitting'",
               outcome.status,
               outcome.messageId,
               now(),
+              subscriptionId,
               delivery.id,
             )}
         })
@@ -164,6 +168,11 @@ export function createPipeline(
     bucket: number,
   ) =>
     Effect.gen(function*() {
+      if (profile.subscriptionId !== subscriptionId) {
+        return yield* Effect.fail(
+          newsFailure("NEWS_SCOPE", "Discovery profile belongs to another subscription"),
+        )
+      }
       const row = yield* attempt(() => store.subscription())
       const ordered = [...profile.assets].sort((a, b) =>
         a.id.localeCompare(b.id)
@@ -394,7 +403,8 @@ export function createPipeline(
             !subscription.enabled || subscription.version !== row.version
           ) return 0
           const claim = store.get<{ owner: string; status: string }>(
-            "SELECT owner,status FROM news_jobs WHERE bucket=?",
+            "SELECT owner,status FROM news_jobs WHERE subscription_id=? AND bucket=?",
+            subscriptionId,
             bucket,
           )
           if (claim?.owner !== owner || claim.status !== "running") return 0
@@ -501,9 +511,10 @@ export function createPipeline(
             )
           }
           store.run(
-            "UPDATE news_jobs SET search_calls=?,candidates=? WHERE bucket=? AND owner=?",
+            "UPDATE news_jobs SET search_calls=?,candidates=? WHERE subscription_id=? AND bucket=? AND owner=?",
             calls,
             candidates.size,
+            subscriptionId,
             bucket,
             owner,
           )
