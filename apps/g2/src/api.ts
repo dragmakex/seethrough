@@ -111,7 +111,7 @@ export class G2Api {
     readonly origin: string,
     readonly storage: Storage,
     readonly onUnauthorized: () => void,
-    readonly fetcher: typeof fetch = fetch,
+    readonly fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
   ) {
     this.token = storage.getItem("see-through.session")
   }
@@ -158,7 +158,8 @@ export class G2Api {
         const headers = new Headers(init.headers)
         headers.set("Content-Type", "application/json")
         if (this.token) headers.set("Authorization", `Bearer ${this.token}`)
-        const response = await this.fetcher(`${this.origin}${path}`, {
+        const fetcher = this.fetcher
+        const response = await fetcher(`${this.origin}${path}`, {
           ...init,
           headers,
           signal,

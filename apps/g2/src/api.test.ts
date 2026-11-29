@@ -14,6 +14,26 @@ const storage = () => {
 
 const respond = (status: number, body: string) => new Response(body, { status })
 
+test("default fetch retains the browser receiver and never becomes a G2Api method call", async () => {
+  const previous = globalThis.fetch
+  let receivers = 0
+  globalThis.fetch = function (this: unknown) {
+    if (this !== globalThis) {
+      throw new TypeError("Can only call Window.fetch on instances of Window")
+    }
+    receivers++
+    return Promise.resolve(respond(200, "{}"))
+  } as typeof fetch
+  try {
+    const api = new G2Api("https://api.test", storage(), () => {})
+    expect(await Effect.runPromise(api.request("/v1/state", value => value)))
+      .toEqual({})
+    expect(receivers).toBe(1)
+  } finally {
+    globalThis.fetch = previous
+  }
+})
+
 test("api origin is one exact HTTPS origin; only development permits HTTP loopback", () => {
   expect(apiOrigin("https://api.see-through.test/")).toBe(
     "https://api.see-through.test",
