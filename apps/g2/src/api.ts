@@ -481,6 +481,16 @@ export class EventConnection {
         } else if (!this.authenticated) {
           throw new Error("Server sent data before authentication")
         }
+        console.debug("SeeThrough server event", JSON.stringify({
+          type: event.type,
+          ...(event.type === "voice.status"
+            ? { status: event.status }
+            : event.type === "error"
+            ? { code: event.code }
+            : event.type === "result"
+            ? { kind: event.result.kind }
+            : {}),
+        }))
         this.onEvent(event)
       } catch (error) {
         this.onError(error instanceof Error ? error.message : "Invalid event")
@@ -519,6 +529,7 @@ export class EventConnection {
       format: "s16le"
     } | { type: "voice.end" | "voice.cancel"; requestId: string },
   ): void {
+    console.debug("SeeThrough voice control", message.type)
     if (!this.ready || !this.socket) {
       throw new Error("Authenticated voice connection unavailable")
     }

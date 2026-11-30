@@ -141,6 +141,7 @@ export class NativeVoice {
     })
     try {
       await this.micChain
+      console.debug("SeeThrough microphone close", stopped)
       if (!stopped) {
         // The simulator may acknowledge falsely before draining delayed audio.
         // Accept only a silent window; continuing audio fails within 1.2 seconds.
