@@ -174,6 +174,15 @@ export function createClient(
             },
           )
           if (!response.ok) {
+            let suffix = ""
+            try {
+              const errorEnvelope = decode(Envelope, await response.json())
+              if (/^\d{1,10}$/.test(errorEnvelope.code)) {
+                suffix = ` (${errorEnvelope.code})`
+              }
+            } catch {
+              // Malformed response bodies are never echoed to users.
+            }
             throw failure(
               response.status === 429
                 ? "RATE_LIMIT"
@@ -182,7 +191,7 @@ export function createClient(
                 : response.status === 403
                 ? "PERMISSION"
                 : "TRANSPORT",
-              `OKX HTTP ${response.status}`,
+              `OKX HTTP ${response.status}${suffix}`,
               write
                 ? (response.status >= 500 || response.status === 408
                   ? "unknown"
