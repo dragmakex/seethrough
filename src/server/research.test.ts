@@ -456,6 +456,32 @@ describe("research tool loop authority", () => {
   })
 })
 
+describe("STT completion bounds", () => {
+  it("times out a stalled provider and aborts its in-flight request", async () => {
+    let observed: AbortSignal | undefined
+    const stt = createStt({
+      baseUrl: "https://configured.example/v1",
+      model: "configured",
+    }, {
+      fetch: (async (_url, init) => {
+        observed = init?.signal ?? undefined
+        const { promise, reject } = Promise.withResolvers<Response>()
+        observed?.addEventListener(
+          "abort",
+          () => reject(new Error("aborted")),
+          { once: true },
+        )
+        return await promise
+      }) as ModelFetch,
+      timeoutMs: 25,
+    })
+    const pending = Effect.runPromise(stt.transcribe(new Uint8Array([1, 0])))
+    // Exercise the actual Effect clock; do not infer cancellation from a mocked boolean.
+    await expect(pending).rejects.toMatchObject({ code: "STT_TIMEOUT" })
+    expect(observed?.aborted).toBe(true)
+  })
+})
+
 describe("network cancellation", () => {
   it("aborts the configured model request when the owning Effect is canceled", async () => {
     let observed: AbortSignal | undefined

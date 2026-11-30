@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test"
+/** @effect-diagnostics asyncFunction:skip-file */
+// Direct callback harness for the native Bun WebSocket adapter, not a Promise domain API.
 import type { ServerWebSocket } from "bun"
+import { expect, test } from "bun:test"
 import * as Effect from "effect/Effect"
 import { createEvents, type EventsAdapter, type SocketData } from "./events"
 
@@ -40,12 +42,17 @@ const fixture = (): VenueSocketFixture => {
 
 const select = async (socket: VenueSocketFixture, venue: string) => {
   socket.sent.length = 0
-  socket.events.websocket.message!(socket.ws, JSON.stringify({
-    type: "venue.select",
-    venue,
-  }))
+  socket.events.websocket.message!(
+    socket.ws,
+    JSON.stringify({
+      type: "venue.select",
+      venue,
+    }),
+  )
   // Yield to the adapter's synchronous Effect completion; no wall-clock guess.
-  for (let i = 0; socket.data.processing && i < 100; i++) await Promise.resolve()
+  for (let i = 0; socket.data.processing && i < 100; i++) {
+    await Promise.resolve()
+  }
   expect(socket.data.processing).toBe(false)
   return socket.sent
 }

@@ -37,7 +37,7 @@ export interface SttClient {
 }
 export function createStt(
   config: { baseUrl: string; model: string; apiKey?: string },
-  deps: { fetch?: ModelFetch } = {},
+  deps: { fetch?: ModelFetch; timeoutMs?: number } = {},
 ): SttClient {
   let endpoint: string | undefined
   try {
@@ -51,54 +51,68 @@ export function createStt(
         .trim()
     ) endpoint = `${url.href.replace(/\/$/, "")}/audio/transcriptions`
   } catch { /* typed setup error at use */ }
+  const deadline = Effect.sleep(deps.timeoutMs ?? 25_000).pipe(
+    Effect.andThen(() =>
+      Effect.fail(
+        new PlatformError({
+          code: "STT_TIMEOUT",
+          message: "Transcription exceeded its 25-second deadline",
+        }),
+      )
+    ),
+  )
   return {
     transcribe: pcm =>
-      Effect.tryPromise({
-        try: async signal => {
-          if (!endpoint) {
-            throw new PlatformError({
-              code: "STT_SETUP",
-              message: "Configure private STT_BASE_URL and STT_MODEL",
+      // A deadline fails; raceFirst settles immediately and interrupts the provider.
+      Effect.raceFirst(
+        Effect.tryPromise({
+          try: async signal => {
+            if (!endpoint) {
+              throw new PlatformError({
+                code: "STT_SETUP",
+                message: "Configure private STT_BASE_URL and STT_MODEL",
+              })
+            }
+            const wav = pcmToWav(pcm)
+            if (!pcm.length) return ""
+            const form = new FormData()
+            form.set(
+              "file",
+              new Blob([wav.buffer], { type: "audio/wav" }),
+              "utterance.wav",
+            )
+            form.set("model", config.model)
+            const response = await (deps.fetch ?? fetch)(endpoint, {
+              method: "POST",
+              body: form,
+              signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+              headers: config.apiKey
+                ? { Authorization: `Bearer ${config.apiKey}` }
+                : {},
             })
-          }
-          const wav = pcmToWav(pcm)
-          if (!pcm.length) return ""
-          const form = new FormData()
-          form.set(
-            "file",
-            new Blob([wav.buffer], { type: "audio/wav" }),
-            "utterance.wav",
-          )
-          form.set("model", config.model)
-          const response = await (deps.fetch ?? fetch)(endpoint, {
-            method: "POST",
-            body: form,
-            signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-            headers: config.apiKey
-              ? { Authorization: `Bearer ${config.apiKey}` }
-              : {},
-          })
-          if (!response.ok) {
-            throw new PlatformError({
-              code: "STT_PROVIDER",
-              message: `Transcription returned HTTP ${response.status}`,
-            })
-          }
-          const result = await readProviderJson(response, 16000)
-          const decoded = Schema.decodeUnknownSync(Schema.Struct({
-            text: Schema
-              .String
-              .check(Schema.isMaxLength(4000)),
-          }))(result)
-          return decoded.text.trim()
-        },
-        catch: error =>
-          Schema.is(PlatformError)(error)
-            ? error
-            : new PlatformError({
-              code: "STT_TRANSPORT",
-              message: "Transcription unavailable or invalid",
-            }),
-      }),
+            if (!response.ok) {
+              throw new PlatformError({
+                code: "STT_PROVIDER",
+                message: `Transcription returned HTTP ${response.status}`,
+              })
+            }
+            const result = await readProviderJson(response, 16000)
+            const decoded = Schema.decodeUnknownSync(Schema.Struct({
+              text: Schema
+                .String
+                .check(Schema.isMaxLength(4000)),
+            }))(result)
+            return decoded.text.trim()
+          },
+          catch: error =>
+            Schema.is(PlatformError)(error)
+              ? error
+              : new PlatformError({
+                code: "STT_TRANSPORT",
+                message: "Transcription unavailable or invalid",
+              }),
+        }),
+        deadline,
+      ),
   }
 }
