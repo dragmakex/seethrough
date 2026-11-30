@@ -10,7 +10,12 @@ import { PlatformError } from "../../packages/contracts/src/errors"
 import type { PlatformApplication } from "./application"
 import { encodeJson, parseJson } from "./json"
 import type { SttClient } from "./stt"
-import { createVoice, type VoiceBuffer, VoiceStart } from "./voice"
+import {
+  createVoice,
+  type VoiceBuffer,
+  voiceEndTimeoutMs,
+  VoiceStart,
+} from "./voice"
 
 const Control = Schema.Union([
   Schema.Struct({
@@ -250,8 +255,8 @@ export function createEvents(
         if (control.type === "venue.select") {
           if (control.venue === (ws.data.venue ?? "auto")) return
           if (
-            ws.data.requestId ||
-            (control.venue !== "auto" && !app.brokers.has(control.venue))
+            ws.data.requestId
+            || (control.venue !== "auto" && !app.brokers.has(control.venue))
           ) {
             send(ws, {
               type: "error",
@@ -266,6 +271,18 @@ export function createEvents(
           ws.data.venue = control.venue === "auto" ? null : control.venue
           return
         }
+        if (
+          (control.type === "voice.end" || control.type === "voice.cancel")
+          && ws.data.requestId !== control.requestId
+        ) {
+          send(ws, {
+            type: "error",
+            requestId: control.requestId,
+            code: "VOICE_STATE",
+            message: "Voice request ID mismatch",
+          })
+          return
+        }
         if (control.type === "voice.cancel") {
           cancel(ws)
           send(ws, {
@@ -277,8 +294,8 @@ export function createEvents(
         }
         if (control.type === "voice.start") {
           yield* app.beginCapture(ws.data.sessionId, control.requestId)
-          yield* ws.data.voice.start(control)
           ws.data.requestId = control.requestId
+          yield* ws.data.voice.start(control)
           ws.data.captureTimer = setTimeout(() => {
             const requestId = ws.data.requestId
             cancel(ws)
@@ -288,7 +305,7 @@ export function createEvents(
               code: "VOICE_BOUNDS",
               message: "Eight-second capture limit reached; stream discarded",
             })
-          }, 8100)
+          }, voiceEndTimeoutMs)
           send(ws, {
             type: "voice.status",
             requestId: control.requestId,
@@ -297,12 +314,6 @@ export function createEvents(
           return
         }
         if (control.type === "voice.end") {
-          if (ws.data.requestId !== control.requestId) {
-            return yield* new PlatformError({
-              code: "VOICE_STATE",
-              message: "Voice request ID mismatch",
-            })
-          }
           ws.data.ending = true
           const pcm = yield* ws.data.voice.end(control.requestId)
           clearTimeout(ws.data.captureTimer)

@@ -12,6 +12,7 @@ import {
   createAdapter as createOkx,
   createMarketData as createOkxMarket,
   createUsdConversion,
+  type OkxConfig,
 } from "../../packages/connectors/okx/src/index"
 import type {
   BrokerAdapter,
@@ -119,7 +120,16 @@ const resolveNewsAssets = (
         id: `${instrument.venue}:${instrument.id}`,
         instrument: { venue: instrument.venue, id: instrument.id },
         label: instrument.symbol,
-        aliases: [instrument.symbol, instrument.name],
+        // Headlines name the asset, never the trading pair: a base-asset quantity identifies the asset by its contract-value currency.
+        aliases: [
+          ...new Set([
+            instrument.symbol,
+            instrument.name,
+            ...(instrument.quantityUnit === "base_asset"
+              ? [instrument.contractValueCurrency]
+              : []),
+          ]),
+        ],
       }
       if (!assets.some(item => item.id === asset.id)) assets.push(asset)
     }
@@ -219,17 +229,18 @@ export const makeRuntime = (
     yield* store.attempt(store.recover)
     const auth = createAuthentication(store, now, id)
     const setupErrors = new Map<string, string>()
-    const okxConfig = {
-      profile: "global-demo" as const,
+    const profile = env.OKX_PROFILE || "global-demo"
+    if (profile !== "global-demo" && profile !== "eea-demo") {
+      return yield* new PlatformError({
+        code: "SETUP",
+        message: "Select the reviewed global-demo or eea-demo OKX profile",
+      })
+    }
+    const okxConfig: OkxConfig = {
+      profile,
       apiKey: env.OKX_API_KEY ?? "",
       secretKey: env.OKX_API_SECRET ?? "",
       passphrase: env.OKX_API_PASSPHRASE ?? "",
-    }
-    if (env.OKX_PROFILE && env.OKX_PROFILE !== "global-demo") {
-      return yield* new PlatformError({
-        code: "SETUP",
-        message: "Only the reviewed global-demo OKX profile is supported",
-      })
     }
     const okx = createOkx(okxConfig)
     const personal = !!env.PERSONAL_ACCOUNT_ID
@@ -277,36 +288,45 @@ export const makeRuntime = (
       model: env.SWISSAI_MODEL ?? "",
     })
     let modelReady = false
-    if (env.SWISSAI_BASE_URL && env.SWISSAI_API_KEY && env.SWISSAI_MODEL) {
-      if (configuredModel.probe) {
-        yield* configuredModel.probe().pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              modelReady = true
-            })
-          ),
-          Effect.catch(error =>
-            Effect.sync(() => {
-              setupErrors.set("swissai", error.message)
-            })
-          ),
-        )
-      }
-    } else {setupErrors.set(
+    const modelConfigured = !!(env
+      .SWISSAI_BASE_URL && env.SWISSAI_API_KEY && env.SWISSAI_MODEL)
+    const modelUnready = new PlatformError({
+      code: "MODEL_SETUP",
+      message:
+        "Configured model must pass the read-only tool compatibility probe",
+    })
+    // A provider outage at boot must not disable the model until restart: an unready model is probed again by the next request.
+    const probeModel = (configuredModel.probe?.() ?? Effect.void).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          modelReady = true
+          setupErrors.delete("swissai")
+        })
+      ),
+      Effect.tapError(error =>
+        Effect.sync(() => {
+          setupErrors.set("swissai", error.message)
+        })
+      ),
+    )
+    if (modelConfigured) {
+      yield* probeModel.pipe(Effect.catch(() => Effect.void))
+    } else {
+      setupErrors.set(
         "swissai",
         "Configure SWISSAI_BASE_URL, SWISSAI_API_KEY and SWISSAI_MODEL",
-      )}
+      )
+    }
     const model = {
       complete: (...args: Parameters<typeof configuredModel.complete>) =>
         modelReady
           ? configuredModel.complete(...args)
-          : Effect.fail(
-            new PlatformError({
-              code: "MODEL_SETUP",
-              message:
-                "Configured model must pass the read-only tool compatibility probe",
-            }),
-          ),
+          : modelConfigured
+          ? probeModel.pipe(
+            Effect.mapError(() => modelUnready),
+            Effect.andThen(configuredModel.complete(...args)),
+          )
+          : Effect.fail(modelUnready),
     }
     const resolveAssets = (refs: readonly InstrumentRef[]) =>
       resolveNewsAssets(brokers, refs)

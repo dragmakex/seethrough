@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { PlatformError } from "../../../packages/contracts/src/errors"
 import { connectOwnOkx } from "./setup"
 
 const inputs = () => ({
@@ -38,5 +39,22 @@ test("failed phone setup clears every credential and shows no remote secret-bear
     })
   } catch (error) {
     expect(String(error)).not.toContain("personal-demo-secret")
+  }
+})
+
+test("setup distinguishes actionable server failures without displaying remote text", async () => {
+  for (const [code, expected] of [
+    ["SETUP", "unavailable on this server"],
+    ["RATE_LIMIT", "Wait ten minutes"],
+    ["ACCOUNT_LIMIT", "capacity has been reached"],
+    ["PERMISSION", "official HTTPS setup link"],
+    ["TRANSPORT", "Check your connection"],
+    ["CONNECTION_FAILED", "Check your credentials"],
+  ]) {
+    const fields = inputs()
+    await expect(connectOwnOkx(fields, async () => {
+      throw new PlatformError({ code: code!, message: "private-demo-secret" })
+    })).rejects.toThrow(expected!)
+    expect(Object.values(fields).map(field => field.value)).toEqual(["", "", ""])
   }
 })

@@ -42,4 +42,12 @@ if ! echo "$commit_msg" | grep -qE "$pattern"; then
     exit 1
 fi
 
+# Commits are authored by the repository owner only; agent/vendor attribution is rejected (see AGENTS.md).
+if echo "$commit_msg" | grep -qiE "co-authored-by:.*(claude|anthropic|openai|codex|copilot|gemini|cursor|noreply@)|generated (with|by) .*(claude|ai|codex|copilot|gemini|cursor)|🤖"; then
+    echo ""
+    echo "❌ Commit message credits an AI agent or tool. Remove the attribution."
+    echo ""
+    exit 1
+fi
+
 echo "✅ Commit message format valid"

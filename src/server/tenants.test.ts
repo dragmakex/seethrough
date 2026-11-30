@@ -44,7 +44,12 @@ const request = (path: string, token?: string, body?: unknown) =>
   })
 
 function fixture(
-  options: { limit?: number; noKey?: boolean; production?: boolean } = {},
+  options: {
+    limit?: number
+    noKey?: boolean
+    production?: boolean
+    profile?: string
+  } = {},
 ) {
   const master = "0123456789abcdef".repeat(4)
   const directory = mkdtempSync(join(tmpdir(), "personal-account-test-"))
@@ -235,6 +240,7 @@ function fixture(
     PERSONAL_ACCOUNTS_LIMIT: String(options.limit ?? 100),
     NODE_ENV: options.production ? "production" : "test",
     PUBLIC_ORIGIN: options.production ? "https://glasses.example" : undefined,
+    OKX_PROFILE: options.profile ?? "global-demo",
     OKX_API_KEY: "operator-key",
     OKX_API_SECRET: "operator-secret",
     OKX_API_PASSPHRASE: "operator-phrase",
@@ -354,38 +360,41 @@ function fixture(
   }
 }
 
-test("personal OKX enrollment validates credentials, stores only encrypted values and isolates routing", async () => {
-  const f = fixture()
-  const { gateway } = await f.start()
-  const first = await f.connect(gateway, "first")
-  expect(first.status).toBe(200)
-  const body = await first.json() as { token: string }
-  expect(body.token).toMatch(new RegExp(`^${firstId}\\.[A-Za-z0-9_-]+$`))
-  expect(f.validations).toEqual(["api-key-first"])
-  expect(f.environments[0]).toMatchObject({
-    PERSONAL_ACCOUNT_ID: firstId,
-    OKX_PROFILE: "global-demo",
-    OKX_API_KEY: "api-key-first",
-  })
-  expect(f.environments[0].OKX_API_SECRET).toBe("secret-value-first")
-  expect(f.environments[0].TELEGRAM_OWNER_USER_ID).toBeUndefined()
-  expect(f.opened).toEqual(["owner", firstId])
-  const routed = await gateway.handler(request("/v1/state", body.token))
-  expect(await routed.json()).toMatchObject({
-    account: firstId,
-    path: "/v1/state",
-  })
-  const owner = await gateway.handler(
-    request("/v1/state", f.ownerTokenOf(gateway)),
-  )
-  expect(await owner.json()).toMatchObject({ account: "owner" })
-  const replay = await f.connect(gateway, "first")
-  expect(replay.status).toBe(200)
-  expect((await replay.json() as { token: string }).token).toMatch(
-    new RegExp(`^${firstId}\\.`),
-  )
-  expect(f.validations).toEqual(["api-key-first", "api-key-first"])
-})
+test.each(["global-demo", "eea-demo"] as const)(
+  "personal OKX %s enrollment validates credentials, stores only encrypted values and isolates routing",
+  async profile => {
+    const f = fixture({ profile })
+    const { gateway } = await f.start()
+    const first = await f.connect(gateway, "first")
+    expect(first.status).toBe(200)
+    const body = await first.json() as { token: string }
+    expect(body.token).toMatch(new RegExp(`^${firstId}\\.[A-Za-z0-9_-]+$`))
+    expect(f.validations).toEqual(["api-key-first"])
+    expect(f.environments[0]).toMatchObject({
+      PERSONAL_ACCOUNT_ID: firstId,
+      OKX_PROFILE: profile,
+      OKX_API_KEY: "api-key-first",
+    })
+    expect(f.environments[0].OKX_API_SECRET).toBe("secret-value-first")
+    expect(f.environments[0].TELEGRAM_OWNER_USER_ID).toBeUndefined()
+    expect(f.opened).toEqual(["owner", firstId])
+    const routed = await gateway.handler(request("/v1/state", body.token))
+    expect(await routed.json()).toMatchObject({
+      account: firstId,
+      path: "/v1/state",
+    })
+    const owner = await gateway.handler(
+      request("/v1/state", f.ownerTokenOf(gateway)),
+    )
+    expect(await owner.json()).toMatchObject({ account: "owner" })
+    const replay = await f.connect(gateway, "first")
+    expect(replay.status).toBe(200)
+    expect((await replay.json() as { token: string }).token).toMatch(
+      new RegExp(`^${firstId}\\.`),
+    )
+    expect(f.validations).toEqual(["api-key-first", "api-key-first"])
+  },
+)
 
 test("failed credential validation never claims a stored account or leaks provider errors", async () => {
   const f = fixture({ limit: 1 })

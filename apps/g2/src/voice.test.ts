@@ -271,3 +271,24 @@ test("no authenticated state means no microphone start, no PCM, no provider cont
   voice.frame(new Uint8Array([1, 0]), "glasses")
   expect(calls).toBe(0)
 })
+
+test("same-turn release cancels microphone startup instead of opening after release", async () => {
+  const microphone: boolean[] = []
+  const controls: string[] = []
+  const voice = new NativeVoice({
+    async audioControl(open) {
+      microphone.push(open)
+      return true
+    },
+  }, {
+    ready: true,
+    control: message => controls.push(message.type),
+    pcm: () => { throw new Error("Canceled startup cannot send audio") },
+  }, () => {}, () => {})
+  const starting = voice.start("quick-release")
+  const stopping = voice.stop(false)
+  await Promise.all([starting, stopping])
+  expect(voice.recording).toBe(false)
+  expect(microphone).toEqual([false])
+  expect(controls).toEqual(["voice.start", "voice.cancel"])
+})

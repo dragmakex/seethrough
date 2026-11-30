@@ -42,6 +42,11 @@ export {
   newsMigrations,
 } from "./store"
 
+// One subscription's discovery: holdings read, a search turn, up to four searches and one final model turn bounded at 20 seconds by the model adapter. Shared by the job timeout and its claim expiry.
+const jobDeadlineMs = 30_000
+/** One cron batch entry: a full job plus slack for subscriptions that have nothing to do. */
+export const newsEntryDeadlineMs = jobDeadlineMs + 2_000
+
 export interface NewsDependencies {
   db: Database
   config: NewsConfig
@@ -688,7 +693,9 @@ function createSubscriberNews(
           store.readItems().map(item => strictDecode(NewsItem, item))
         )
       }
-      if (path === "/v1/news/readiness" && method === "GET") return readiness()
+      if (
+        path === "/v1/news/readiness" && method === "GET"
+      ) return yield* readiness()
       if (path === "/v1/news/subscription") {
         if (method === "GET") return yield* attempt(() => store.view())
         if (method === "PUT") return yield* updateSubscription(body)
@@ -1106,7 +1113,7 @@ function createSubscriberNews(
         }
       })
       .pipe(
-        Effect.timeout("8 seconds"),
+        Effect.timeout(`${jobDeadlineMs} millis`),
         Effect.mapError(error =>
           Schema.is(NewsError)(error)
             ? error
@@ -1138,7 +1145,7 @@ function createSubscriberNews(
                 subscriptionId,
                 bucket,
                 owner,
-                now() + 8_000,
+                now() + jobDeadlineMs,
               )
               .changes
             ? "claimed"
@@ -1400,7 +1407,10 @@ export function createNews(deps: NewsDependencies): NewsService {
       }
       let searched = 0, accepted = 0, status = "empty"
       let failure: NewsError | undefined
+      const started = now()
       for (const subscription of subscriptions) {
+        // A job that cannot finish inside this entry waits for the next minute; the fairness order visits it first.
+        if (now() - started > newsEntryDeadlineMs - jobDeadlineMs) break
         const result = yield* subscriber(subscription.id).tick().pipe(
           Effect.catch(error => {
             failure ??= error

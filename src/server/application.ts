@@ -127,6 +127,29 @@ export function createApplication(options: {
         readiness,
       }
     })
+  const completeResponse = (
+    sessionId: string,
+    request: { text: string; venue: string; requestId: string },
+  ) =>
+    Effect.gen(function*() {
+      const response = yield* assistant.respond(sessionId, request)
+      if (
+        captures.has(sessionId)
+        || (policy.currentReview(sessionId) && response.kind !== "proposal")
+      ) {
+        return yield* new PlatformError({
+          code: "SUPERSEDED",
+          message: "Request was superseded; current view is unchanged",
+        })
+      }
+      if (response.kind === "presentation") {
+        if (options.recordResearch) {
+          yield* options.recordResearch(sessionId, response.presentation)
+        }
+        presentations.set(sessionId, response.presentation)
+      }
+      return response
+    })
   const respond = (
     sessionId: string,
     request: { text: string; venue: string; requestId: string },
@@ -157,28 +180,9 @@ export function createApplication(options: {
           active.delete(sessionId)
         }
       })
-      const response = yield* assistant.respond(sessionId, request).pipe(
+      return yield* completeResponse(sessionId, request).pipe(
         Effect.ensuring(releaseRequest),
       )
-      if (
-        captures.has(sessionId)
-        || (policy.currentReview(sessionId) && response.kind !== "proposal")
-      ) {
-        return yield* new PlatformError({
-          code: "SUPERSEDED",
-          message: "Request was superseded; current view is unchanged",
-        })
-      }
-      if (response.kind === "presentation") {
-        presentations.set(
-          sessionId,
-          response.presentation,
-        )
-      }
-      if (
-        response.kind === "presentation" && options.recordResearch
-      ) yield* options.recordResearch(sessionId, response.presentation)
-      return response
     })
   return {
     auth,

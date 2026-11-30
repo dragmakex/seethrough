@@ -91,3 +91,35 @@ test("unknown venues have a correct idle error even with no active capture", asy
     message: "Venue is not registered",
   })
 })
+
+test("stale voice controls cannot discard a newer capture", async () => {
+  const socket = fixture()
+  socket.data.requestId = "current"
+  await Effect.runPromise(socket.data.voice.start({
+    type: "voice.start",
+    requestId: "current",
+    sampleRate: 16000,
+    channels: 1,
+    format: "s16le",
+  }))
+  await Effect.runPromise(socket.data.voice.frame(new Uint8Array([1, 0])))
+  for (const type of ["voice.end", "voice.cancel"]) {
+    socket.events.websocket.message!(
+      socket.ws,
+      JSON.stringify({ type, requestId: "old" }),
+    )
+    for (let i = 0; socket.data.processing && i < 100; i++) {
+      await Promise.resolve()
+    }
+    expect(socket.data.processing).toBe(false)
+    expect(socket.data.requestId).toBe("current")
+    expect(socket.sent.at(-1)).toEqual({
+      type: "error",
+      requestId: "old",
+      code: "VOICE_STATE",
+      message: "Voice request ID mismatch",
+    })
+  }
+  expect(await Effect.runPromise(socket.data.voice.end("current")))
+    .toEqual(new Uint8Array([1, 0]))
+})

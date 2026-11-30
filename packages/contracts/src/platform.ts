@@ -134,3 +134,7 @@ export const OkxConnectionRequest = Schema.Struct({
   ),
 })
 export type OkxConnectionRequest = typeof OkxConnectionRequest.Type
+
+/** One utterance: hold to talk, release to send. 16 kHz mono signed 16-bit PCM is 32,000 bytes per second. */
+export const VOICE_MAX_MS = 30_000
+export const VOICE_MAX_PCM_BYTES = VOICE_MAX_MS / 1000 * 32_000

@@ -78,6 +78,7 @@ test("actual tool search commits shared inbox and outbox before Telegram; replay
       if (candidates === null) {
         return Effect.succeed({
           content: null,
+          reasoning_content: "Continue from the verified asset search.",
           tool_calls: [{
             id: "search",
             type: "function",
@@ -91,6 +92,12 @@ test("actual tool search commits shared inbox and outbox before Telegram; replay
           }],
         })
       }
+      expect(
+        messages
+          .find(message => message.role === "assistant")
+          ?.reasoning_content,
+      )
+        .toBe("Continue from the verified asset search.")
       const source = candidates[0]!
       return Effect.succeed({
         tool_calls: [],

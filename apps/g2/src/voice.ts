@@ -46,7 +46,7 @@ export class NativeVoice {
     requestId: string,
     source = AudioInputSource.Glasses,
   ): Promise<void> {
-    await this.stopping
+    if (this.stopping) await this.stopping
     if (this.capture) return
     if (!this.enabled) {
       throw new Error("Microphone is disabled while the plugin is inactive")

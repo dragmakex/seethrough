@@ -32,22 +32,25 @@ Trading should not live behind layers of phone menus and cluttered dashboards. *
 ## What SeeThrough Does
 
 ### 1. Grounded Voice Research & Native G2 Charts
+
 On the glasses home screen, there are only two choices: **Speak** and **Speak (phone mic)**. Ask naturally for holdings, quotes, rankings, options, or historical price graphs:
 
-- *"Show a one-month BTC-USDT chart on OKX."* — Renders a native monochrome graph directly on the G2 lenses using SDK image containers (`≤288×144`), hydrated from real OKX candle data with source and freshness labels.
-- *"What are the most active spot pairs on OKX?"* — Displays a bounded ranking with explicit metric, window, and covered universe.
-- *"Show BTC call options on OKX."* — Lists exact venue-qualified contracts with expiry, strike, multiplier, premium currency, and available Greeks — never a vague symbol guess.
+- _"Show a one-month BTC-USDT chart on OKX."_ — Renders a native monochrome graph directly on the G2 lenses using SDK image containers (`≤288×144`), hydrated from real OKX candle data with source and freshness labels.
+- _"What are the most active spot pairs on OKX?"_ — Displays a bounded ranking with explicit metric, window, and covered universe.
+- _"Show BTC call options on OKX."_ — Lists exact venue-qualified contracts with expiry, strike, multiplier, premium currency, and available Greeks — never a vague symbol guess.
 - **Zero hallucinated numbers:** The AI model selects only typed presentation components (`summary`, `ranking`, `chart`, `options`) and verified tool-result IDs. Every price, bar, quantity, and citation is hydrated by server Effect Schemas.
 
 ### 2. Deliberate, Default-NO Execution on OKX Demo
+
 Voice can draft an order — it can **never** execute one.
 
-- *"Draft a limit buy of BTC-USDT on OKX."* — Missing terms trigger a concise clarification question.
-- Every place or cancel intent lands on an **immutable 30-second review ticket** with **`NO` selected first**. Saying *"yes"* does nothing.
+- _"Draft a limit buy of BTC-USDT on OKX."_ — Missing terms trigger a concise clarification question.
+- Every place or cancel intent lands on an **immutable 30-second review ticket** with **`NO` selected first**. Saying _"yes"_ does nothing.
 - Only a deliberate tap after selecting **`YES`** consumes the hashed single-use approval token inside a synchronous SQLite transaction (`WAL`, `synchronous=FULL`) before dispatching to OKX Demo (`x-simulated-trading: 1`).
 - **Crash-safe reconciliation:** Duplicate confirmations return the existing operation; transport failures transition to `UNKNOWN` and reconcile against OKX order/fill records rather than blindly resending. Cancellations go through their own separate review.
 
 ### 3. SeeThrough News — Opt-In Telegram + Shared G2 Inbox
+
 An independent, default-disabled asset news companion that keeps you informed without turning chat into a trading risk:
 
 - **Per-user isolated Telegram subscriptions:** Each private Telegram user owns an isolated watchlist, interest profile, mute state, and delivery quota. `/start` onboards without enabling delivery; `/subscribe` or explicit voice consent opts in.
@@ -58,12 +61,12 @@ An independent, default-disabled asset news companion that keeps you informed wi
 
 ## How It Works
 
-| Surface | Role | What It Never Does |
-| --- | --- | --- |
-| **Even G2 Glasses** (`apps/g2`) | Daily voice interface: **Speak**, grounded native views (`summary`, `ranking`, `chart`, `options`, unread news), and **default-NO** tap reviews. | No nested venue menus, no browser DOM chrome, no spoken trade confirmation. |
-| **Even App WebView** (`/g2/`) | One-time setup and session status: enter personal OKX `global-demo` API credentials over HTTPS (encrypted server-side), launch Telegram handoff, or forget session. | Never a trading dashboard; credentials are cleared from inputs immediately and never saved in `localStorage`. |
-| **Public Website** (`/`) | Single Apple-HIG informational page explaining capabilities and G2 installation, plus downloadable [`BACKEND_SETUP.md`](./public/BACKEND_SETUP.md). | No login, no browser trading controls, no embedded secrets. |
-| **Telegram Bot** (`SeeThrough News`) | Opt-in cited asset headlines and structured preference commands (`/watch okx <id>`, `/unwatch`, `/exclude`, `/mute`, `/reset`, `/unsubscribe`). | No trading commands, no arbitrary chat ingestion, no shared portfolio leakage. |
+| Surface                              | Role                                                                                                                                                                                                           | What It Never Does                                                                                            |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Even G2 Glasses** (`apps/g2`)      | Daily voice interface: **Speak**, grounded native views (`summary`, `ranking`, `chart`, `options`, unread news), and **default-NO** tap reviews.                                                               | No nested venue menus, no browser DOM chrome, no spoken trade confirmation.                                   |
+| **Even App WebView** (`/g2/`)        | One-time setup and session status: enter personal OKX demo API credentials matching the backend's configured global/EEA region over HTTPS (encrypted server-side), launch Telegram handoff, or forget session. | Never a trading dashboard; credentials are cleared from inputs immediately and never saved in `localStorage`. |
+| **Public Website** (`/`)             | Single Apple-HIG informational page explaining capabilities and G2 installation, plus downloadable [`BACKEND_SETUP.md`](./public/BACKEND_SETUP.md).                                                            | No login, no browser trading controls, no embedded secrets.                                                   |
+| **Telegram Bot** (`SeeThrough News`) | Opt-in cited asset headlines and structured preference commands (`/watch okx <id>`, `/unwatch`, `/exclude`, `/mute`, `/reset`, `/unsubscribe`).                                                                | No trading commands, no arbitrary chat ingestion, no shared portfolio leakage.                                |
 
 ---
 
@@ -75,7 +78,7 @@ flowchart LR
   S["Official G2 Simulator<br/>(0.9.5 · Dev/Demo)"] <-->|SDK Bridge| P
   P <-->|Authenticated HTTPS / WSS| API["Bun + Effect 4 Backend<br/>(src/server/main.ts)"]
   API --> STT["Private Speaches STT<br/>(16 kHz PCM → WAV)"]
-  API <-->|Read / Propose Tools Only| LLM["Swiss AI LB<br/>(Configured Tool Model)"]
+  API <-->|Read / Propose Tools Only| LLM["GLM5.3 Flash<br/>(Tool-Capable LLM)"]
   API --> DB[("bun:sqlite<br/>Approvals · Ops · News")]
   API --> OKX["OKX v5 Demo Adapter<br/>(x-simulated-trading: 1)"]
   CRON["VPS 1-Min Cron"] -->|Private Token| NEWS["Effect News Pipeline"]
@@ -86,17 +89,18 @@ flowchart LR
 ```
 
 ### Design & Engineering Principles
+
 - **Effect 4 Throughout:** Typed error channels, scoped resource lifecycles, and strict `Effect Schema` decoding (`onExcessProperty: "error"`) at every HTTP, WebSocket, model, and broker boundary.
 - **Exact Financial Arithmetic:** All prices, quantities, tick/lot checks, and USD conversions run in `decimal.js` on the server — never floating-point math or LLM arithmetic.
 - **Multi-Tenant Personal Isolation:** Each user's OKX Demo credentials are validated against OKX, encrypted at rest with a server-only 32-byte master key (`PERSONAL_ACCOUNTS_KEY`), and isolated into per-account SQLite databases and broker runtimes.
-- **Aperture Design System:** Visual identity follows Apple Human Interface Guidelines (*Clarity · Deference · Depth*) defined in [`brand-kits/BRAND.md`](./brand-kits/BRAND.md) and [`brand-kits/tokens.css`](./brand-kits/tokens.css), adapted cleanly to G2's 16-level monochrome green display.
+- **Aperture Design System:** Visual identity follows Apple Human Interface Guidelines (_Clarity · Deference · Depth_) defined in [`brand-kits/BRAND.md`](./brand-kits/BRAND.md) and [`brand-kits/tokens.css`](./brand-kits/tokens.css), adapted cleanly to G2's 16-level monochrome green display.
 
 ### Repository Layout
 
 ```text
 ├── apps/g2/                     # Native Even G2 SDK 0.0.16 app, monochrome chart rasterizer & setup webview
 ├── packages/contracts/          # Canonical Effect Schemas (broker, research, platform, news-profile, telegram)
-├── packages/connectors/okx/     # OKX v5 global-demo connector (signing, spot & options, reconciliation, market data)
+├── packages/connectors/okx/     # OKX v5 regional demo connector (signing, spot & options, reconciliation, market data)
 ├── packages/broker-testkit/     # Shared deterministic offline broker contract test suite
 ├── src/
 │   ├── features/landing/        # Informational Aperture-branded landing page
@@ -113,14 +117,14 @@ flowchart LR
 
 ### Prerequisites & Required Entitlements
 
-| Requirement | Details |
-| --- | --- |
-| **Runtime** | [Bun `1.4.4`](https://bun.sh) with the repository's single `bun.lock`. |
-| **OKX Demo Account** | Demo-issued read/trade API key, secret, and passphrase created inside OKX **Demo Trading** (`OKX_PROFILE=global-demo`). Never enable Withdraw. Live real-money accounts are not supported. |
-| **Model Endpoint** | One OpenAI-compatible, tool-capable model endpoint (`SWISSAI_BASE_URL`, `SWISSAI_API_KEY`, `SWISSAI_MODEL`), verified at startup by a read-only tool probe. |
-| **Private STT** | A private OpenAI-compatible transcription service such as [Speaches](https://speaches.ai/) (`STT_BASE_URL`, `STT_MODEL`, e.g., `Systran/faster-whisper-small`). |
-| **Encryption Key** | 32-byte server-only hex key (`openssl rand -hex 32`) in `PERSONAL_ACCOUNTS_KEY` for encrypting personal OKX demo credentials. |
-| **Optional: SeeThrough News** | Telegram BotFather token + webhook secret, Brave Search API key (`BRAVE_SEARCH_API_KEY`), explicit allowed publisher hosts (`NEWS_SOURCE_HOSTS`), and a random `NEWS_CRON_TOKEN`. |
+| Requirement                   | Details                                                                                                                                                                                                                                  |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Runtime**                   | [Bun `1.4.4`](https://bun.sh) with the repository's single `bun.lock`.                                                                                                                                                                   |
+| **OKX Demo Account**          | Demo-issued read/trade API key, secret, and passphrase created inside OKX **Demo Trading**, with `OKX_PROFILE=global-demo` or `eea-demo` matching the issuing region. Never enable Withdraw. Live real-money accounts are not supported. |
+| **Model Endpoint**            | GLM5.3 Flash via an OpenAI-compatible, tool-capable model endpoint (`SWISSAI_BASE_URL`, `SWISSAI_API_KEY`, `SWISSAI_MODEL`), verified at startup by a read-only tool probe.                                                              |
+| **Private STT**               | A private OpenAI-compatible transcription service such as [Speaches](https://speaches.ai/) (`STT_BASE_URL`, `STT_MODEL`, e.g., `Systran/faster-whisper-small`).                                                                          |
+| **Encryption Key**            | 32-byte server-only hex key (`openssl rand -hex 32`) in `PERSONAL_ACCOUNTS_KEY` for encrypting personal OKX demo credentials.                                                                                                            |
+| **Optional: SeeThrough News** | Telegram BotFather token + webhook secret, Brave Search API key (`BRAVE_SEARCH_API_KEY`), explicit allowed publisher hosts (`NEWS_SOURCE_HOSTS`), and a random `NEWS_CRON_TOKEN`.                                                        |
 
 ### 1. Install & Configure Locally
 
@@ -206,17 +210,17 @@ bunx vitest run src/routes/index.test.tsx
 
 ### Observed Local Verification Results
 
-| Suite / Check | Result | Coverage Highlights |
-| --- | --- | --- |
-| `bun run typecheck` + `@heads-up/connector-okx` + `@heads-up/g2` | **Passed** | Zero TypeScript errors across browser, Bun server, shared contracts, OKX connector, and G2 app. |
-| `@heads-up/contracts test` | **12 passed, 0 failed** | Exact decimal wire schemas, option terms/multipliers, `AdapterError` outcome truth, strict research & news schemas. |
-| `@heads-up/broker-testkit test` | **3 passed, 0 failed** | Shared order-state verification and reconciliation contract helpers. |
-| `@heads-up/connector-okx test` | **22 passed, 0 failed** | HMAC-SHA256 signing, immutable `x-simulated-trading: 1` header, spot & option limits, ack ≠ fill, `UNKNOWN` recovery, HTTP status mapping, option Greeks. |
-| `@heads-up/g2 test` | **51 passed, 0 failed** | Default-NO review lifecycle, deliberate YES tap gating, native `576×288` chart/summary/ranking renderers, unread news, phone mic fallback, strict wire decoders. |
-| `bun run test:server` | **41 passed, 0 failed** | Atomic token consumption, oversell/budget guards, restart recovery, multi-user Telegram isolation, consent/exclusions/reset, quota/mute, `UNKNOWN` send preservation. |
-| `src/server/{tenants,application}.test.ts` | **11 passed, 0 failed** | Encrypted personal OKX enrollment, cross-tenant routing isolation, WebSocket auth binding, concurrent request/capture serialization. |
-| `src/routes/index.test.tsx` | **2 passed, 0 failed** | Informational landing page links, zero forms or operational dashboard controls. |
-| Production builds (`@heads-up/g2` + `bun run build`) | **Passed** | Clean Vite + Nitro Bun output and verified `.ehpk` packaging pipeline (`evenhub pack`). |
+| Suite / Check                                                    | Result                  | Coverage Highlights                                                                                                                                                   |
+| ---------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run typecheck` + `@heads-up/connector-okx` + `@heads-up/g2` | **Passed**              | Zero TypeScript errors across browser, Bun server, shared contracts, OKX connector, and G2 app.                                                                       |
+| `@heads-up/contracts test`                                       | **12 passed, 0 failed** | Exact decimal wire schemas, option terms/multipliers, `AdapterError` outcome truth, strict research & news schemas.                                                   |
+| `@heads-up/broker-testkit test`                                  | **3 passed, 0 failed**  | Shared order-state verification and reconciliation contract helpers.                                                                                                  |
+| `@heads-up/connector-okx test`                                   | **22 passed, 0 failed** | HMAC-SHA256 signing, immutable `x-simulated-trading: 1` header, spot & option limits, ack ≠ fill, `UNKNOWN` recovery, HTTP status mapping, option Greeks.             |
+| `@heads-up/g2 test`                                              | **51 passed, 0 failed** | Default-NO review lifecycle, deliberate YES tap gating, native `576×288` chart/summary/ranking renderers, unread news, phone mic fallback, strict wire decoders.      |
+| `bun run test:server`                                            | **41 passed, 0 failed** | Atomic token consumption, oversell/budget guards, restart recovery, multi-user Telegram isolation, consent/exclusions/reset, quota/mute, `UNKNOWN` send preservation. |
+| `src/server/{tenants,application}.test.ts`                       | **11 passed, 0 failed** | Encrypted personal OKX enrollment, cross-tenant routing isolation, WebSocket auth binding, concurrent request/capture serialization.                                  |
+| `src/routes/index.test.tsx`                                      | **2 passed, 0 failed**  | Informational landing page links, zero forms or operational dashboard controls.                                                                                       |
+| Production builds (`@heads-up/g2` + `bun run build`)             | **Passed**              | Clean Vite + Nitro Bun output and verified `.ehpk` packaging pipeline (`evenhub pack`).                                                                               |
 
 Detailed verification logs and evidence policies are tracked in [`docs/platform.md`](./docs/platform.md).
 
@@ -225,16 +229,19 @@ Detailed verification logs and evidence policies are tracked in [`docs/platform.
 ## Honest Scope & Disclosures
 
 ### Pre-Existing Libraries, Template & APIs
+
 - **Base Template:** Bootstrapped from an Effect 4 + TanStack Start + React 19 + Tailwind CSS 4 Bun repository template (retained template tests and optional engineering docs remain in `docs/`, while template telemetry/analytics surfaces are disabled on SeeThrough product routes).
 - **Core Libraries:** `effect` (`4.0.0-beta.47`), `@tanstack/react-router` / `@tanstack/react-start`, `react` (`19.2.0`), `tailwindcss` (`4.0.6`), `decimal.js` (`10.6.0`), `bun:sqlite`, `@evenrealities/even_hub_sdk` (`0.0.16`), `@evenrealities/evenhub-cli` (`0.2.0`), `@evenrealities/evenhub-simulator` (`0.9.5`).
-- **External APIs & Services:** OKX v5 Demo Trading REST API, OpenAI-compatible Swiss AI model endpoint, Speaches faster-whisper STT, Brave News Search API, Telegram Bot API.
+- **External APIs & Services:** OKX v5 Demo Trading REST API, GLM5.3 Flash (OpenAI-compatible endpoint), Speaches faster-whisper STT, Brave News Search API, Telegram Bot API.
 
 ### Known Limits & Verification Boundaries
-- **Demo only:** SeeThrough executes exclusively against OKX `global-demo` (`x-simulated-trading: 1`). It provides no custody, no withdrawals, no live real-money trading, and no financial advice.
+
+- **Demo only:** SeeThrough executes exclusively against explicitly selected OKX global/EEA demo profiles (`x-simulated-trading: 1`). It provides no custody, no withdrawals, and no live real-money trading. On request the model gives trade recommendations grounded in the market and account data it just read; they are model opinions on demo funds, and only a tap on the displayed ticket places an order.
 - **Offline vs. Live Evidence:** The automated tests above use deterministic scripted transports and isolated SQLite databases; they do **not** constitute live exchange fill proof, live Telegram delivery proof, or physical G2 hardware proof. Any live broker order IDs, Telegram message IDs, and simulator/hardware footage are recorded separately during credentialed runs without committing secrets or raw audio.
 - **Physical Glasses Status:** Native rendering and setup flows have been verified against the **Official Even Hub Simulator (`0.9.5`)**; physical Even G2 BLE latency, hardware microphone acoustics, and locked-phone background behavior require separate on-device QA.
 
 ### Even G2 SDK & API Feature Requests
+
 1. **Explicit non-zero `eventType` enums:** Protobuf zero-defaulted click events require careful envelope disambiguation so audio/system callbacks can never alias a tap event.
 2. **Native sparkline / polyline chart primitive:** Rendering market charts currently requires host-side monochrome rasterization and paced `updateImageRawData` transfers (`≤288×144`); a lightweight vector/sparkline container would reduce BLE latency and memory overhead.
 3. **Hardware vs. phone microphone capability & permission query:** Exposing an explicit pre-capture readiness/permission API would let apps present the phone-mic fallback cleanly before a failed `audioControl` call.

@@ -279,7 +279,8 @@ test("strangers cannot claim the owner's challenge, spoof private senders or acc
   await f.command(42, `/start ${pairing.code}`)
   await expect(f.command(43, "/start", "group")).rejects.toBeDefined()
   await expect(f.command(43, "/start", "private", 44)).rejects.toBeDefined()
-  await expect(Effect.runPromise(f.service.inbox("telegram:43"))).rejects
+  await expect(Effect.runPromise(f.service.inbox("telegram:43")))
+    .rejects
     .toBeDefined()
   expect(createNewsStore(f.db, () => initial).view()).toMatchObject({
     paired: true,
@@ -354,9 +355,19 @@ test("v1 migration preserves pending and ambiguous delivery state", () => {
 test("public subscriptions need no configured owner but always require webhook authentication", async () => {
   const f = fixture()
   f.config.telegramOwnerId = ""
-  expect(await Effect.runPromise(f.service.readiness())).toMatchObject({
-    telegram: true,
-  })
+  expect(
+    await Effect.runPromise(
+      f.service.handle("owner", "/v1/news/readiness", "GET", {}),
+    ),
+  )
+    .toMatchObject({
+      scheduler: true,
+      search: true,
+      sources: true,
+      telegram: true,
+      missing: [],
+      lastFailure: null,
+    })
   await f.command(43, "/start")
   await f.command(43, "/watch okx BTC-USDT")
   await f.command(43, "/subscribe")

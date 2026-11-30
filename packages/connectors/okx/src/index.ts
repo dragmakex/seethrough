@@ -185,11 +185,21 @@ export function createAdapter(
       const snapshot = yield* balance()
       const details = yield* checked(() => rows(snapshot.details))
       const spot = yield* metadata.list("spot")
-      const instruments = yield* checked(() =>
-        spot.filter(row => text(row, "state") === "live").map(
-          normalizeInstrument,
+      // Regional accounts cannot trade many public pairs; display listings come from the same account-tradable set as search.
+      const permitted = yield* metadata.list("spot", true)
+      const instruments = yield* checked(() => {
+        const tradable = new Set(
+          permitted.filter(row => text(row, "state") === "live").map(row =>
+            nonempty(row, "instId")
+          ),
         )
-      )
+        return spot
+          .filter(row =>
+            text(row, "state") === "live"
+            && tradable.has(nonempty(row, "instId"))
+          )
+          .map(normalizeInstrument)
+      })
       for (const detail of details) {
         const holding = yield* checked(() => ({
           currency: nonempty(detail, "ccy"),

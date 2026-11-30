@@ -24,6 +24,18 @@ const blockedRespond = (
     yield* Deferred.await(release)
     return { kind: "text" as const, text: "Completed safely" }
   })
+const blockedRecording = (
+  entered: Deferred.Deferred<void>,
+  release: Deferred.Deferred<void>,
+) =>
+  Effect.gen(function*() {
+    yield* Deferred.succeed(entered, undefined)
+    yield* Deferred.await(release)
+    return yield* new PlatformError({
+      code: "RECORD_FAILED",
+      message: "Recording failed",
+    })
+  })
 const policy: TradingPolicy = {
   propose: () =>
     Effect.fail(
@@ -115,6 +127,66 @@ test("an in-flight assistant cannot race a second request, new review or capture
         ._tag,
     )
       .toBe("Failure")
+    app.endCapture("owner", "next-speech")
+  })
+  return Effect.runPromise(program)
+})
+
+test("research stays single-flight until recording completes and failures do not publish", () => {
+  const program = Effect.gen(function*() {
+    const entered = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const app = createApplication({
+      auth,
+      policy,
+      brokers: new Map(),
+      now: () => 1,
+      inbox: () => Effect.succeed([]),
+      setupErrors: new Map(),
+      assistant: {
+        respond: () =>
+          Effect.succeed({
+            kind: "presentation",
+            presentation: {
+              kind: "summary",
+              requestId: "first",
+              headline: "Verified research",
+              body: "No account data available",
+              facts: [],
+              sources: [],
+              datasets: [],
+            },
+          }),
+      },
+      recordResearch: () => blockedRecording(entered, release),
+    })
+    const first = yield* Effect.forkChild(
+      app
+        .respond("owner", {
+          text: "Holdings",
+          venue: "okx",
+          requestId: "first",
+        })
+        .pipe(Effect.exit),
+    )
+    yield* Deferred.await(entered)
+    expect((yield* Effect.exit(app.beginCapture("owner", "speech")))._tag).toBe(
+      "Failure",
+    )
+    expect(
+      (yield* Effect.exit(app.respond("owner", {
+        text: "Other",
+        venue: "okx",
+        requestId: "second",
+      })))
+        ._tag,
+    )
+      .toBe("Failure")
+    expect((yield* app.snapshot("owner")).presentation).toBeNull()
+    yield* Deferred.succeed(release, undefined)
+    expect((yield* Fiber.join(first))._tag).toBe("Failure")
+    expect((yield* app.snapshot("owner")).presentation).toBeNull()
+    yield* app.beginCapture("owner", "next-speech")
     app.endCapture("owner", "next-speech")
   })
   return Effect.runPromise(program)

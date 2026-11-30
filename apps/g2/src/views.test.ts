@@ -50,6 +50,19 @@ const quote = {
   marketOpen: null,
 }
 
+test("a clarification offers spoken answers on both microphones before Back", () => {
+  const view = nativeView({
+    kind: "message",
+    title: "Please clarify",
+    text: "Which exact listing do you mean? BTC-EUR, BTC-USDC",
+    part: 0,
+    reply: true,
+  }, context())
+  expect(view.actions).toEqual([{ kind: "speak" }, { kind: "speakPhone" }, {
+    kind: "back",
+  }])
+})
+
 test("summary renders bounded model narrative plus hydrated facts and citations", () => {
   const presentation: Presentation = {
     kind: "summary",

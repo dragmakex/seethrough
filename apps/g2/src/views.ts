@@ -62,6 +62,8 @@ export type Page =
     readonly part: number
     readonly instrument?: Instrument
     readonly greeks?: Position["greeks"]
+    /** A server clarification: the next spoken request answers it. */
+    readonly reply?: boolean
   }
   | {
     readonly kind: "voice"
@@ -282,7 +284,7 @@ export function nativeView(page: Page, context: ViewContext): NativeView {
         state
           ? `${
             context.connected ? "Connected" : "Offline"
-          }. Ask about accounts, orders, research, charts or news. Speech never confirms a trade.`
+          }. Hold to talk, release to send. Ask for research, charts, recommendations, orders or news. Only a tap confirms a trade.`
           : "Connect your own OKX demo account in phone setup.\nClarity before every move.",
         ["Speak", "Speak (phone mic)"],
         [{ kind: "speak" }, { kind: "speakPhone" }],
@@ -613,8 +615,8 @@ export function nativeView(page: Page, context: ViewContext): NativeView {
       )
       if (context.reviewPending) {
         return make(
-          "Approval sent",
-          "Outcome pending. Do not repeat submission. Reconnect reloads the durable receipt.",
+          "Approval requested",
+          "Outcome unconfirmed. Do not repeat submission. Back reloads the durable receipt when available.",
           ["Back"],
           [{ kind: "back" }],
         )
@@ -670,6 +672,10 @@ export function nativeView(page: Page, context: ViewContext): NativeView {
             instrument: page.instrument,
             greeks: page.greeks ?? null,
           }], ["Chart", { kind: "chart", instrument: page.instrument }]]
+          : page.reply
+          ? [["Answer: Speak", { kind: "speak" }], ["Answer (phone mic)", {
+            kind: "speakPhone",
+          }]]
           : [],
       )
     case "voice":

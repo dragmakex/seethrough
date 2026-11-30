@@ -19,14 +19,21 @@ import {
 } from "node:crypto"
 import { chmodSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { createAdapter } from "../../packages/connectors/okx/src/index"
+import {
+  createAdapter,
+  type OkxConfig,
+} from "../../packages/connectors/okx/src/index"
 import { PlatformError } from "../../packages/contracts/src/errors"
 import { OkxConnectionRequest } from "../../packages/contracts/src/platform"
 import { secretMatches } from "./auth"
 import type { EventsAdapter, SocketData } from "./events"
 import { decode } from "./http"
 import { encodeJson, parseJson } from "./json"
+import { newsEntryDeadlineMs } from "./news/service"
 import type { RuntimeResources } from "./runtime"
+
+// One cron invocation; the scheduler's request timeout must exceed it.
+const newsInvocationMs = 55_000
 
 type Environment = Readonly<Record<string, string | undefined>>
 type Credentials = typeof OkxConnectionRequest.Type
@@ -62,13 +69,16 @@ const attempt = <A>(body: () => A) =>
   })
 const newsFailure = (error: { code: string; message: string }) =>
   failure(error.code, error.message)
-const validateDemoCredentials = (credentials: Credentials) =>
+const validateDemoCredentials = (
+  profile: OkxConfig["profile"],
+  credentials: Credentials,
+) =>
   Effect.scoped(
     Effect
       .gen(function*() {
         // A fresh connector must prove the submitted secret, never a previously connected tenant's credentials.
         const broker = createAdapter({
-          profile: "global-demo",
+          profile,
           apiKey: credentials.apiKey,
           secretKey: credentials.apiSecret,
           passphrase: credentials.passphrase,
@@ -85,7 +95,7 @@ const validateDemoCredentials = (credentials: Credentials) =>
         ) {
           return yield* failure(
             "CONNECTION_REJECTED",
-            "A verified OKX global-demo account is required",
+            "A verified OKX demo account in the configured region is required",
           )
         }
         return account.accountId
@@ -95,7 +105,7 @@ const validateDemoCredentials = (credentials: Credentials) =>
         Effect.mapError(() =>
           failure(
             "CONNECTION_REJECTED",
-            "Submitted OKX global-demo credentials could not be verified",
+            "Submitted OKX demo credentials could not be verified in the configured region",
           )
         ),
       ),
@@ -164,7 +174,16 @@ export const attachPersonalAccounts = (
   Effect.gen(function*() {
     const scope = yield* Scope.Scope
     const now = dependencies.now ?? Date.now
-    const validate = dependencies.validate ?? validateDemoCredentials
+    const profile = env.OKX_PROFILE || "global-demo"
+    if (profile !== "global-demo" && profile !== "eea-demo") {
+      return yield* failure(
+        "SETUP",
+        "Select the reviewed global-demo or eea-demo OKX profile",
+      )
+    }
+    const validate = dependencies.validate
+      ?? ((credentials: Credentials) =>
+        validateDemoCredentials(profile, credentials))
     const keyText = env.PERSONAL_ACCOUNTS_KEY ?? ""
     const configured = /^[a-fA-F0-9]{64}$/.test(keyText)
     const configuredLimit = Number(env.PERSONAL_ACCOUNTS_LIMIT ?? 100)
@@ -311,7 +330,7 @@ export const attachPersonalAccounts = (
             }
             childEnv.PERSONAL_ACCOUNT_ID = id
             childEnv.DATA_DIR = join(directory, "users", id)
-            childEnv.OKX_PROFILE = "global-demo"
+            childEnv.OKX_PROFILE = profile
             childEnv.OKX_API_KEY = credentials.apiKey
             childEnv.OKX_API_SECRET = credentials.apiSecret
             childEnv.OKX_API_PASSPHRASE = credentials.passphrase
@@ -427,14 +446,14 @@ export const attachPersonalAccounts = (
             Effect.mapError(() =>
               failure(
                 "CONNECTION_REJECTED",
-                "Submitted OKX global-demo credentials could not be verified",
+                "Submitted OKX demo credentials could not be verified in the configured region",
               )
             ),
           )
           if (!accountId || accountId.length > 256) {
             return yield* failure(
               "CONNECTION_REJECTED",
-              "A verified OKX global-demo account is required",
+              "A verified OKX demo account in the configured region is required",
             )
           }
           return yield* Effect
@@ -741,7 +760,12 @@ export const attachPersonalAccounts = (
                 searched: number
                 accepted: number
               }[] = []
+              const started = now()
               for (const entry of selected) {
+                // An entry that cannot finish inside this invocation waits for the next minute instead of being interrupted mid-delivery.
+                if (now() - started > newsInvocationMs - newsEntryDeadlineMs) {
+                  break
+                }
                 yield* attempt(() =>
                   db
                     .query(
@@ -759,7 +783,7 @@ export const attachPersonalAccounts = (
                     )
                   })
                   .pipe(
-                    Effect.timeout("12 seconds"),
+                    Effect.timeout(`${newsEntryDeadlineMs} millis`),
                     Effect.catch(() =>
                       Effect.succeed({
                         status: "failed",
@@ -789,7 +813,7 @@ export const attachPersonalAccounts = (
             .pipe(Semaphore.withPermit(telegramLock))
         })
         .pipe(
-          Effect.timeout("40 seconds"),
+          Effect.timeout(`${newsInvocationMs} millis`),
           Effect.mapError(error =>
             Schema.is(PlatformError)(error)
               ? error

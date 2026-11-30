@@ -1,4 +1,9 @@
-import { type AdapterError, type Instrument, Money } from "@heads-up/contracts"
+import {
+  type AdapterError,
+  type Instrument,
+  Money,
+  type Quote,
+} from "@heads-up/contracts"
 import {
   DiscoveryData,
   DiscoveryRequest,
@@ -358,16 +363,24 @@ export function createMarketData(
           const now = client.now()
           const items: Array<DiscoveryData["items"][number]> = []
           const ids = new Set<string>()
+          let stale = 0
           for (const row of rows(data)) {
             const id = nonempty(row, "instId")
             const instrument = instruments.get(id)
             if (!instrument) continue
             if (ids.has(id)) throw failure("NO_DATA", "Duplicate OKX ticker")
             ids.add(id)
-            const quote = normalizeQuote(row, instrument, now)
-            if (
-              quote.sourceAt === null || now - quote.sourceAt > 15_000
-            ) throw failure("STALE", "OKX discovery tickers are stale")
+            // One illiquid listing without a price or a recent tick must not void the whole scan; it is left out of the ranking.
+            let quote: Quote
+            try {
+              quote = normalizeQuote(row, instrument, now)
+            } catch {
+              continue
+            }
+            if (quote.sourceAt === null || now - quote.sourceAt > 15_000) {
+              stale++
+              continue
+            }
             const volumeText = text(row, "vol24h")
             const volume = volumeText === "" ? null : decimal(volumeText)
             const openInterest = openInterests.get(id) ?? null
@@ -425,10 +438,12 @@ export function createMarketData(
             })
           }
           if (items.length === 0) {
-            throw failure(
-              "NO_DATA",
-              "OKX has no actual data for the requested discovery scope and metric",
-            )
+            throw stale > 0
+              ? failure("STALE", "OKX discovery tickers are stale")
+              : failure(
+                "NO_DATA",
+                "OKX has no actual data for the requested discovery scope and metric",
+              )
           }
           items.sort((a, b) =>
             new Decimal(b.value).cmp(a.value)

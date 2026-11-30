@@ -135,13 +135,14 @@ describe("immutable default-NO approval selection", () => {
   })
 })
 
-test("16kHz signed s16le utterance is bounded by even bytes, 256000 bytes and eight seconds", () => {
+test("16kHz signed s16le utterance is bounded by even bytes, the shared byte budget and thirty seconds", () => {
   const budget = new PcmBudget(1000)
   expect(budget.accept(new Uint8Array(3), 1001)).toBe(false)
   expect(budget.accept(new Uint8Array(MAX_PCM_BYTES), 1002)).toBe(true)
   expect(budget.byteLength).toBe(MAX_PCM_BYTES)
   expect(budget.accept(new Uint8Array(2), 1003)).toBe(false)
-  expect(new PcmBudget(1000).accept(new Uint8Array(2), 9000)).toBe(false)
+  expect(new PcmBudget(1000).accept(new Uint8Array(2), 30_999)).toBe(true)
+  expect(new PcmBudget(1000).accept(new Uint8Array(2), 31_000)).toBe(false)
   expect(new PcmBudget(1000).accept(new Uint8Array(), 1001)).toBe(false)
 })
 

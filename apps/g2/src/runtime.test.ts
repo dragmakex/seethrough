@@ -5,6 +5,7 @@ import {
 } from "@evenrealities/even_hub_sdk"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import * as Effect from "effect/Effect"
+import { PlatformError } from "../../../packages/contracts/src/errors"
 import type {
   AssistantResponse,
   PlatformState,
@@ -12,7 +13,7 @@ import type {
 } from "../../../packages/contracts/src/platform"
 import { type CompanionStatus, LensRuntime } from "./runtime"
 import type { ServerEvent } from "./api"
-import type { Page } from "./views"
+import { type Action, type Page, pages, reviewTerms } from "./views"
 
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
 beforeAll(() => {
@@ -104,6 +105,7 @@ type LensInternals = {
   event: (event: ServerEvent) => void
   input: (event: EvenHubEvent) => Promise<void>
   speak: () => Promise<void>
+  action: (action: Action) => Promise<void>
   back: () => Promise<void>
   response: (response: AssistantResponse, requestId: string) => void
   speakPhone: () => Promise<void>
@@ -465,15 +467,114 @@ test("stale responses and spoken yes cannot displace an immutable default-NO rev
   expect(inner(instance).review?.selectedYes).toBe(false)
 })
 
-test("adopting a browser-connected account reconnects events without another credential submission", () => {
+test("adopting a browser-connected account clears prior reviews and results before reconnecting", async () => {
   const { instance, statuses } = runtime()
   const operations: string[] = []
   inner(instance).connection.disconnect = () => operations.push("disconnect")
   inner(instance).connection.connect = () => operations.push("connect")
-  inner(instance).applyState(baseState)
-  instance.adoptSession()
+  inner(instance).applyState({ ...baseState, review })
+  inner(instance).dismissedReview.add("old-review")
+  inner(instance).seenAlerts.add("old-alert")
+  await instance.adoptSession()
   expect(operations).toEqual(["disconnect", "connect"])
   expect(inner(instance).state).toBeNull()
+  expect(inner(instance).review).toBeNull()
+  expect(inner(instance).page).toEqual({ kind: "session", offset: 0 })
+  expect(inner(instance).dismissedReview.size).toBe(0)
+  expect(inner(instance).seenAlerts.size).toBe(0)
   expect(statuses.at(-1)?.paired).toBe(true)
   expect(statuses.at(-1)?.venue).toBe("auto")
+})
+
+test("overlapping speech entries bind the active request to the sole microphone capture", async () => {
+  const { instance } = runtime()
+  inner(instance).nativeReady = true
+  const controls: Array<{ type: string; requestId: string }> = []
+  inner(instance).voice.connection = {
+    ready: true,
+    control: message => controls.push(message as { type: string; requestId: string }),
+    pcm: () => {}, selectVenue: () => {}, connect: () => {}, disconnect: () => {},
+  }
+  await Promise.all([inner(instance).speak(), inner(instance).speakPhone()])
+  const starts = controls.filter(message => message.type === "voice.start")
+  expect(starts).toEqual([{ type: "voice.start", requestId: inner(instance).activeRequest, sampleRate: 16000, channels: 1, format: "s16le" }])
+  expect(inner(instance).page).toMatchObject({ kind: "voice", phase: "listening", microphone: "Phone fallback" })
+  await inner(instance).voice.stop(true)
+})
+
+test("release during pending speech entry prevents a microphone opening afterward", async () => {
+  const { instance } = runtime()
+  inner(instance).nativeReady = true
+  const microphone: boolean[] = []
+  inner(instance).voice.bridge = { audioControl: async open => { microphone.push(open); return true } }
+  const starting = inner(instance).speak()
+  await inner(instance).input({ sysEvent: { eventType: OsEventTypeList.LONG_PRESS_RELEASE_EVENT } })
+  await starting
+  expect(inner(instance).voice.recording).toBe(false)
+  expect(microphone).toEqual([])
+  expect(inner(instance).activeRequest).toBeNull()
+})
+
+test("definitive pre-submit rejection unlocks speech but never retries the consumed approval", async () => {
+  for (const code of ["EXPIRED", "REJECTED", "PERMISSION"]) {
+    const { instance } = runtime()
+    let confirmations = 0
+    Object.assign(instance.api, {
+      confirm: () => {
+        confirmations++
+        return Effect.fail(new PlatformError({ code, message: "Request rejected before submission" }))
+      },
+    })
+    inner(instance).applyState({ ...baseState, review })
+    inner(instance).page = { kind: "review", review, part: pages(reviewTerms(review), 145).length }
+    inner(instance).review!.select(true)
+    await inner(instance).action({ kind: "confirm" })
+    expect(inner(instance).review).toBeNull()
+    expect(inner(instance).page).toMatchObject({ kind: "message", title: "Review not authorized" })
+    inner(instance).applyState({ ...baseState, review, seq: 2 })
+    expect(inner(instance).page.kind).toBe("message")
+    await inner(instance).action({ kind: "confirm" })
+    expect(confirmations).toBe(1)
+  }
+})
+
+test("ambiguous confirmation keeps the approval consumed until durable reconciliation", async () => {
+  const { instance } = runtime()
+  let confirmations = 0
+  Object.assign(instance.api, {
+    confirm: () => {
+      confirmations++
+      return Effect.fail(new PlatformError({ code: "TRANSPORT", message: "Connection lost" }))
+    },
+  })
+  inner(instance).applyState({ ...baseState, review })
+  inner(instance).page = { kind: "review", review, part: pages(reviewTerms(review), 145).length }
+  inner(instance).review!.select(true)
+  await expect(inner(instance).action({ kind: "confirm" })).rejects.toMatchObject({ code: "TRANSPORT" })
+  expect(inner(instance).review?.selectedYes).toBe(false)
+  await inner(instance).action({ kind: "confirm" })
+  expect(confirmations).toBe(1)
+  expect(inner(instance).review).not.toBeNull()
+})
+
+test("an expired-session logout cannot revoke an account connected while its microphone closes", async () => {
+  const { instance } = runtime()
+  const closing = Promise.withResolvers<void>()
+  let revocations = 0
+  Object.assign(instance.api, {
+    sessionToken: null,
+    revokeSession: () => {
+      revocations++
+      return Effect.void
+    },
+  })
+  inner(instance).connection.connect = () => {}
+  inner(instance).connection.disconnect = () => {}
+  inner(instance).voice.stop = () => closing.promise
+  const loggingOut = instance.logout()
+  Object.assign(instance.api, { sessionToken: "new-account.session" })
+  closing.resolve()
+  await loggingOut
+  expect(revocations).toBe(0)
+  expect(instance.api.sessionToken).toBe("new-account.session")
 })

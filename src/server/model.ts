@@ -17,6 +17,7 @@ export interface ModelToolCall {
 export interface ModelMessage {
   readonly role: "system" | "user" | "assistant" | "tool"
   readonly content: string | null
+  readonly reasoning_content?: string | null | undefined
   readonly tool_call_id?: string
   readonly tool_calls?: readonly ModelToolCall[]
 }
@@ -31,6 +32,7 @@ export interface ModelTool {
 }
 export interface ModelReply {
   readonly content: string | null
+  readonly reasoning_content?: string | null | undefined
   readonly tool_calls: readonly ModelToolCall[]
 }
 export interface ModelClient {
@@ -50,8 +52,13 @@ const Call = Schema.Struct({
 })
 const Reply = Schema.Struct({
   content: Schema.NullOr(Schema.String.check(Schema.isMaxLength(16000))),
+  reasoning_content: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(64000))),
+  ),
   tool_calls: Schema.Array(Call).check(Schema.isMaxLength(8)),
 })
+// Instruct models often wrap a JSON-only final reply in one markdown fence; callers still validate the payload strictly.
+const fenced = /^\s*```[a-z]*[ \t]*\n([\s\S]*?)\n?[ \t]*```\s*$/i
 /** Transport helper shared with STT; cancels oversized JSON before buffering it. */
 export async function readProviderJson(
   response: Response,
@@ -168,10 +175,19 @@ export function createModel(
         }
         const message = choice.message
         try {
-          return Schema.decodeUnknownSync(Reply)({
+          const reply = Schema.decodeUnknownSync(Reply)({
             content: "content" in message ? message.content ?? null : null,
+            ...("reasoning_content" in message
+              ? { reasoning_content: message.reasoning_content }
+              : {}),
             tool_calls: "tool_calls" in message ? message.tool_calls ?? [] : [],
           }, { onExcessProperty: "error" })
+          const unfenced = reply.content === null
+            ? null
+            : fenced.exec(reply.content)?.[1]
+          return unfenced === null || unfenced === undefined
+            ? reply
+            : { ...reply, content: unfenced }
         } catch {
           throw new PlatformError({
             code: "MODEL_SCHEMA",
@@ -195,8 +211,12 @@ export function createModel(
     complete,
     probe: () =>
       Effect.gen(function*() {
+        // Same shape as research turns: system policy plus a user turn. Some chat templates never call tools for a lone system message.
         const reply = yield* complete([{
           role: "system",
+          content: "Readiness check. Use the supplied read-only tool.",
+        }, {
+          role: "user",
           content: "Call readiness_probe exactly once with empty arguments.",
         }], [{
           type: "function",
@@ -212,21 +232,28 @@ export function createModel(
             strict: true,
           },
         }])
-        if (
-          reply.tool_calls.length !== 1 || reply.tool_calls[0]!
-              .function
-              .name !== "readiness_probe" || reply.tool_calls[0]!
-              .function
-              .arguments
-              .trim() !== "{}"
-        ) {
-          return yield* Effect.fail(
+        yield* Effect.try({
+          try: () => {
+            if (
+              reply.tool_calls.length !== 1
+              || reply.tool_calls[0]!.function.name !== "readiness_probe"
+            ) throw new Error("Expected the readiness tool")
+            const args: unknown = parseJson(
+              reply.tool_calls[0]!.function.arguments,
+            )
+            if (
+              typeof args !== "object"
+              || args === null
+              || Array.isArray(args)
+              || Object.keys(args).length !== 0
+            ) throw new Error("Expected empty readiness arguments")
+          },
+          catch: () =>
             new PlatformError({
               code: "MODEL_SETUP",
               message: "Configured model did not demonstrate tool support",
             }),
-          )
-        }
+        })
       }),
   }
 }

@@ -3,10 +3,11 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { PlatformError } from "../../packages/contracts/src/errors"
+import { VOICE_MAX_PCM_BYTES } from "../../packages/contracts/src/platform"
 import { type ModelFetch, readProviderJson } from "./model"
 /** Exactly one WAV allocation; raw audio never leaves bounded memory except the private STT request. */
 export function pcmToWav(pcm: Uint8Array): Uint8Array<ArrayBuffer> {
-  if (pcm.byteLength > 256000 || pcm.byteLength % 2) {
+  if (pcm.byteLength > VOICE_MAX_PCM_BYTES || pcm.byteLength % 2) {
     throw new PlatformError({
       code: "VOICE_BOUNDS",
       message: "Invalid PCM length",
@@ -51,68 +52,67 @@ export function createStt(
         .trim()
     ) endpoint = `${url.href.replace(/\/$/, "")}/audio/transcriptions`
   } catch { /* typed setup error at use */ }
-  const deadline = Effect.sleep(deps.timeoutMs ?? 25_000).pipe(
+  const deadline = Effect.sleep(deps.timeoutMs ?? 45_000).pipe(
     Effect.andThen(() =>
       Effect.fail(
         new PlatformError({
           code: "STT_TIMEOUT",
-          message: "Transcription exceeded its 25-second deadline",
+          message: "Transcription exceeded its 45-second deadline",
         }),
       )
     ),
   )
   return {
-    transcribe: pcm =>
-      // A deadline fails; raceFirst settles immediately and interrupts the provider.
-      Effect.raceFirst(
-        Effect.tryPromise({
-          try: async signal => {
-            if (!endpoint) {
-              throw new PlatformError({
-                code: "STT_SETUP",
-                message: "Configure private STT_BASE_URL and STT_MODEL",
-              })
-            }
-            const wav = pcmToWav(pcm)
-            if (!pcm.length) return ""
-            const form = new FormData()
-            form.set(
-              "file",
-              new Blob([wav.buffer], { type: "audio/wav" }),
-              "utterance.wav",
-            )
-            form.set("model", config.model)
-            const response = await (deps.fetch ?? fetch)(endpoint, {
-              method: "POST",
-              body: form,
-              signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-              headers: config.apiKey
-                ? { Authorization: `Bearer ${config.apiKey}` }
-                : {},
+    transcribe: pcm => {
+      const transcription = Effect.tryPromise({
+        try: async signal => {
+          if (!endpoint) {
+            throw new PlatformError({
+              code: "STT_SETUP",
+              message: "Configure private STT_BASE_URL and STT_MODEL",
             })
-            if (!response.ok) {
-              throw new PlatformError({
-                code: "STT_PROVIDER",
-                message: `Transcription returned HTTP ${response.status}`,
-              })
-            }
-            const result = await readProviderJson(response, 16000)
-            const decoded = Schema.decodeUnknownSync(Schema.Struct({
-              text: Schema
-                .String
-                .check(Schema.isMaxLength(4000)),
-            }))(result)
-            return decoded.text.trim()
-          },
-          catch: error =>
-            Schema.is(PlatformError)(error)
-              ? error
-              : new PlatformError({
-                code: "STT_TRANSPORT",
-                message: "Transcription unavailable or invalid",
-              }),
-        }),
-        deadline,
-      ),
+          }
+          if (!pcm.length) return ""
+          const wav = pcmToWav(pcm)
+          const form = new FormData()
+          form.set(
+            "file",
+            new Blob([wav.buffer], { type: "audio/wav" }),
+            "utterance.wav",
+          )
+          form.set("model", config.model)
+          const response = await (deps.fetch ?? fetch)(endpoint, {
+            method: "POST",
+            body: form,
+            signal,
+            headers: config.apiKey
+              ? { Authorization: `Bearer ${config.apiKey}` }
+              : {},
+          })
+          if (!response.ok) {
+            throw new PlatformError({
+              code: "STT_PROVIDER",
+              message: `Transcription returned HTTP ${response.status}`,
+            })
+          }
+          const result = await readProviderJson(response, 16000)
+          const decoded = Schema.decodeUnknownSync(Schema.Struct({
+            text: Schema
+              .String
+              .check(Schema.isMaxLength(4000)),
+          }))(result)
+          return decoded.text.trim()
+        },
+        catch: error =>
+          Schema.is(PlatformError)(error)
+            ? error
+            : new PlatformError({
+              code: "STT_TRANSPORT",
+              message: "Transcription unavailable or invalid",
+            }),
+      })
+      // A deadline fails; raceFirst settles immediately and interrupts the provider.
+      return Effect.raceFirst(transcription, deadline)
+    },
   }
 }

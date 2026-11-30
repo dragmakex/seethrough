@@ -2,6 +2,10 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { Text } from "../../packages/contracts/src/broker"
 import { PlatformError } from "../../packages/contracts/src/errors"
+import {
+  VOICE_MAX_MS,
+  VOICE_MAX_PCM_BYTES,
+} from "../../packages/contracts/src/platform"
 export const VoiceStart = Schema.Struct({
   type: Schema.Literal("voice.start"),
   requestId: Text,
@@ -9,6 +13,8 @@ export const VoiceStart = Schema.Struct({
   channels: Schema.Literal(1),
   format: Schema.Literal("s16le"),
 })
+// Audio is capped at the shared utterance limit; mic shutdown/transport may finish slightly later.
+export const voiceEndTimeoutMs = VOICE_MAX_MS + 2_000
 export class VoiceBuffer {
   private active: {
     requestId: string
@@ -62,9 +68,9 @@ export class VoiceBuffer {
           !pcm.byteLength
           || pcm.byteLength % 2
           || pcm.byteLength > 32000
-          || active.bytes + pcm.byteLength > 256000
-          || active.frames.length >= 800
-          || this.now() - active.startedAt > 8000
+          || active.bytes + pcm.byteLength > VOICE_MAX_PCM_BYTES
+          || active.frames.length >= 4000
+          || this.now() - active.startedAt > VOICE_MAX_MS
         ) {
           this.active = null
           throw new PlatformError({
@@ -94,7 +100,7 @@ export class VoiceBuffer {
         if (
           !active
           || active.requestId !== requestId
-          || this.now() - active.startedAt > 8000
+          || this.now() - active.startedAt > voiceEndTimeoutMs
         ) {
           throw new PlatformError({
             code: "VOICE_STATE",

@@ -59,7 +59,7 @@ interface Call {
   readonly headers: Headers
   readonly body: Row | null
 }
-function fixture() {
+function fixture(connectorConfig: OkxConfig = config) {
   const calls: Call[] = []
   const state = {
     config: {
@@ -228,7 +228,7 @@ function fixture() {
       throw new Error(`Unexpected offline request ${path}`)
     }) as typeof fetch
   const dependencies = { fetch: fetcher, now: () => now }
-  const adapter = createAdapter(config, dependencies)
+  const adapter = createAdapter(connectorConfig, dependencies)
   return { adapter, dependencies, state, calls }
 }
 async function ticket(kind: "spot" | "option" = "spot") {
@@ -254,57 +254,74 @@ const errorOf = <A>(effect: Effect.Effect<A, AdapterError>) => {
   return Effect.runPromise(program)
 }
 
-test("all calls are lazy; every request uses pinned demo transport and exact signed query/body bytes", async () => {
-  const f = fixture()
-  const pending = f.adapter.connect()
-  expect(f.calls).toEqual([])
-  await Effect.runPromise(pending)
-  const instrument = (await Effect.runPromise(
-    f.adapter.search({ text: "BTC", kind: "spot", limit: 1 }),
-  ))[0]!
-  await Effect.runPromise(
-    f.adapter.submit({
-      instrument,
-      accountId: "demo-owner",
+test.each(
+  [
+    ["global-demo", "https://openapi.okx.com"],
+    ["eea-demo", "https://eea.okx.com"],
+  ] as const,
+)(
+  "%s pins time sync, account and order requests with exact signatures and immutable demo headers",
+  async (profile, origin) => {
+    const connectorConfig = {
+      ...config,
+      profile,
+      baseUrl: "https://untrusted.invalid",
+      headers: { "x-simulated-trading": "0" },
+    }
+    const f = fixture(connectorConfig)
+    const pending = f.adapter.connect()
+    expect(f.calls).toEqual([])
+    await Effect.runPromise(pending)
+    const instrument = (await Effect.runPromise(
+      f.adapter.search({ text: "BTC", kind: "spot", limit: 1 }),
+    ))[0]!
+    await Effect.runPromise(
+      f.adapter.submit({
+        instrument,
+        accountId: "demo-owner",
+        side: "buy",
+        quantity: "0.0012",
+        orderType: "market",
+        limitPrice: null,
+        timeInForce: "GTC",
+        closeOnly: false,
+      }, "stable1"),
+    )
+    expect(f.calls[0]!.url.pathname).toBe("/api/v5/public/time")
+    expect(f.calls.some(call => call.url.pathname === "/api/v5/account/config"))
+      .toBe(true)
+    for (const call of f.calls) {
+      expect(call.url.origin).toBe(origin)
+      expect(call.headers.get("x-simulated-trading")).toBe("1")
+      expect(call.init.redirect).toBe("error")
+      expect(call.init.signal).toBeInstanceOf(AbortSignal)
+      if (!call.headers.has("OK-ACCESS-KEY")) continue
+      const time = call.headers.get("OK-ACCESS-TIMESTAMP")!
+      expect(time).toBe(new Date(now + 4000).toISOString())
+      const expected = createHmac("sha256", config.secretKey)
+        .update(
+          time + call
+            .init
+            .method + call.url.pathname + call
+            .url
+            .search + (call.init.body ?? ""),
+        )
+        .digest("base64")
+      expect(call.headers.get("OK-ACCESS-SIGN")).toBe(expected)
+    }
+    const write = f.calls.find(call => call.init.method === "POST")!
+    expect(write.body).toEqual({
+      instId: "BTC-USDT",
+      tdMode: "cash",
+      clOrdId: "stable1",
       side: "buy",
-      quantity: "0.0012",
-      orderType: "market",
-      limitPrice: null,
-      timeInForce: "GTC",
-      closeOnly: false,
-    }, "stable1"),
-  )
-  for (const call of f.calls) {
-    expect(call.url.origin).toBe("https://openapi.okx.com")
-    expect(call.headers.get("x-simulated-trading")).toBe("1")
-    expect(call.init.redirect).toBe("error")
-    expect(call.init.signal).toBeInstanceOf(AbortSignal)
-    if (!call.headers.has("OK-ACCESS-KEY")) continue
-    const time = call.headers.get("OK-ACCESS-TIMESTAMP")!
-    expect(time).toBe(new Date(now + 4000).toISOString())
-    const expected = createHmac("sha256", config.secretKey)
-      .update(
-        time + call
-          .init
-          .method + call.url.pathname + call
-          .url
-          .search + (call.init.body ?? ""),
-      )
-      .digest("base64")
-    expect(call.headers.get("OK-ACCESS-SIGN")).toBe(expected)
-  }
-  const write = f.calls.find(call => call.init.method === "POST")!
-  expect(write.body).toEqual({
-    instId: "BTC-USDT",
-    tdMode: "cash",
-    clOrdId: "stable1",
-    side: "buy",
-    ordType: "market",
-    sz: "0.0012",
-    tgtCcy: "base_ccy",
-    banAmend: true,
-  })
-})
+      ordType: "market",
+      sz: "0.0012",
+      tgtCcy: "base_ccy",
+      banAmend: true,
+    })
+  },
+)
 
 test("option limit premium uses actual multiplier/currency, never OPTION market or reduceOnly", async () => {
   const f = await ticket("option")
@@ -912,14 +929,24 @@ test("missing credentials and production profiles never initiate transport", asy
   expect(await errorOf(missing.connect())).toMatchObject({
     code: "AUTH_REQUIRED",
   })
-  const production = createAdapter({
-    ...config,
-    profile: "production" as "global-demo",
-  }, f.dependencies)
-  expect(await errorOf(production.connect())).toMatchObject({
-    code: "UNSUPPORTED",
-    outcome: "not_sent",
-  })
+  for (
+    const profile of [
+      "production",
+      "eea-production",
+      "https://eea.okx.com",
+      "",
+      "toString",
+    ]
+  ) {
+    const unsupported = createAdapter({
+      ...config,
+      profile: profile as OkxConfig["profile"],
+    }, f.dependencies)
+    expect(await errorOf(unsupported.connect())).toMatchObject({
+      code: "UNSUPPORTED",
+      outcome: "not_sent",
+    })
+  }
   expect(f.calls).toEqual([])
 })
 
@@ -1108,4 +1135,24 @@ test("search prefers instruments the connected demo account can actually trade",
     disconnected.search({ text: "BTC", kind: "spot", limit: 5 }),
   )
   expect(unconnected.map(instrument => instrument.id)).toEqual(["BTC-USDT"])
+})
+
+test("spot holdings display a pair the connected account can trade, not an unavailable public listing", async () => {
+  const f = fixture()
+  await Effect.runPromise(f.adapter.connect())
+  const usdc = { ...spot, instId: "BTC-USDC", quoteCcy: "USDC" }
+  f.state.override = call =>
+    call.url.pathname.endsWith("/instruments")
+      && call.url.searchParams.get("instType") === "SPOT"
+      ? envelope(
+        call.url.pathname.startsWith("/api/v5/account") ? [usdc] : [spot, usdc],
+      )
+      : undefined
+  const positions = await Effect.runPromise(f.adapter.positions())
+  expect(
+    positions.filter(position => position.instrument.kind === "spot").map(
+      position => position.instrument.id,
+    ),
+  )
+    .toEqual(["BTC-USDC"])
 })

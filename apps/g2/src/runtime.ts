@@ -4,6 +4,7 @@ import {
   type EvenHubEvent,
 } from "@evenrealities/even_hub_sdk"
 import * as Effect from "effect/Effect"
+import { PlatformError } from "../../../packages/contracts/src/errors"
 import type {
   AssistantResponse,
   OkxConnectionRequest,
@@ -67,6 +68,7 @@ export class LensRuntime {
     | null = null
   private newsPending = false
   private activeRequest: string | null = null
+  private voiceGeneration = 0
   private dismissedReview = new Set<string>()
   private seenAlerts = new Set<string>()
   private chartCache = new WeakMap<object, Raster>()
@@ -243,24 +245,32 @@ export class LensRuntime {
       throw new Error("Enter the six-digit owner pairing code")
     }
     await Effect.runPromise(this.api.pair(code))
-    this.connection.disconnect()
-    this.connection.connect()
-    this.message = "Paired; loading authenticated state"
-    this.render()
+    await this.adoptSession()
   }
   async connectOkx(credentials: OkxConnectionRequest): Promise<void> {
     await Effect.runPromise(this.api.connectOkx(credentials))
-    this.adoptSession()
+    await this.adoptSession()
   }
 
-  adoptSession(): void {
+  async adoptSession(): Promise<void> {
     if (!this.api.sessionToken) return
+    this.connection.disconnect()
+    await this.cancelVoice()
     this.state = null
     this.stateSequence = -1
+    this.serverClockOffset = 0
+    this.review = null
+    this.page = { kind: "session", offset: 0 }
+    this.stack = []
+    this.selectedIndex = 0
+    this.transcript = ""
+    this.newsPairing = null
+    this.readIds.clear()
+    this.dismissedReview.clear()
+    this.seenAlerts.clear()
     this.venue = "auto"
-    this.connection.disconnect()
-    this.connection.connect()
-    this.message = "Connected; loading your own OKX demo account"
+    if (this.active) this.connection.connect()
+    this.message = "Connected; loading authenticated state"
     this.render()
   }
 
@@ -449,6 +459,7 @@ export class LensRuntime {
           title: "Please clarify",
           text: response.text,
           part: 0,
+          reply: true,
         })
         break
       case "text":
@@ -488,8 +499,10 @@ export class LensRuntime {
   private restoreVenue(): void {
     if (this.venue === "auto") return
     if (
-      this.voice.busy || this.voicePhase !== "idle" || this.activeRequest ||
-      !this.connection.ready
+      this.voice.busy
+      || this.voicePhase !== "idle"
+      || this.activeRequest
+      || !this.connection.ready
     ) return
     this.connection.selectVenue(this.venue)
   }
@@ -524,7 +537,7 @@ export class LensRuntime {
     this.activeRequest = null
   }
 
-  private async speak(): Promise<void> {
+  private async speak(source = AudioInputSource.Glasses): Promise<void> {
     if (!this.nativeReady || !this.active) {
       throw new Error("Native startup must complete before microphone capture")
     }
@@ -535,39 +548,26 @@ export class LensRuntime {
       await this.voice.stop(false)
       return
     }
-    await this.cancelVoice()
+    const cancellation = this.cancelVoice()
+    const generation = this.voiceGeneration
+    await cancellation
+    if (generation !== this.voiceGeneration) return
     if (!this.active) {
       throw new Error("Plugin became inactive before microphone startup")
     }
-    this.voiceSource = AudioInputSource.Glasses
+    this.voiceSource = source
     this.transcript = ""
     this.activeRequest = crypto.randomUUID()
-    await this.voice.start(this.activeRequest, AudioInputSource.Glasses)
+    await this.voice.start(this.activeRequest, source)
   }
 
   /** Explicitly labeled fallback: the Even App bridge captures the phone mic under its own permission. */
   private async speakPhone(): Promise<void> {
-    if (!this.nativeReady || !this.active) {
-      throw new Error("Native startup must complete before microphone capture")
-    }
-    if (this.review) {
-      throw new Error("Voice cannot alter or authorize an open review")
-    }
-    if (this.voice.recording) {
-      await this.voice.stop(false)
-      return
-    }
-    await this.cancelVoice()
-    if (!this.active) {
-      throw new Error("Plugin became inactive before microphone startup")
-    }
-    this.voiceSource = AudioInputSource.Phone
-    this.transcript = ""
-    this.activeRequest = crypto.randomUUID()
-    await this.voice.start(this.activeRequest, AudioInputSource.Phone)
+    await this.speak(AudioInputSource.Phone)
   }
 
   private async cancelVoice(): Promise<void> {
+    this.voiceGeneration++
     const requestId = this.activeRequest
     this.activeRequest = null
     await this.voice.stop(true)
@@ -584,16 +584,19 @@ export class LensRuntime {
       return
     }
     if (input.kind !== "audio") {
-      console.debug("SeeThrough native input", JSON.stringify({
-        kind: input.kind,
-        active: this.active,
-        nativeReady: this.nativeReady,
-        frameReady: this.view !== null &&
-          this.display.renderedKey === this.view.frame.key,
-        phase: this.voicePhase,
-        recording: this.voice.recording,
-        review: this.review !== null,
-      }))
+      console.debug(
+        "SeeThrough native input",
+        JSON.stringify({
+          kind: input.kind,
+          active: this.active,
+          nativeReady: this.nativeReady,
+          frameReady: this.view !== null
+            && this.display.renderedKey === this.view.frame.key,
+          phase: this.voicePhase,
+          recording: this.voice.recording,
+          review: this.review !== null,
+        }),
+      )
     }
     if (input.kind === "audio") {
       this.voice.frame(input.pcm, input.source)
@@ -615,6 +618,7 @@ export class LensRuntime {
       return
     }
     if (input.kind === "release") {
+      this.voiceGeneration++
       await this.voice.stop(false)
       return
     }
@@ -623,7 +627,8 @@ export class LensRuntime {
       return
     }
     if (input.kind === "press") {
-      await this.speak()
+      // Hold to talk: a repeated press while the button is held must never end the capture; only release or Stop does.
+      if (!this.voice.busy) await this.speak()
       return
     }
     if (!this.view || this.display.renderedKey !== this.view.frame.key) return
@@ -796,12 +801,31 @@ export class LensRuntime {
         ) return
         this.dismissedReview.add(selected.review.id)
         this.render()
-        const receipt = await Effect.runPromise(
-          this.api.confirm(selected.review, selected.idempotencyKey),
-        )
-        if (this.review === selected) {
-          this.review = null
-          this.page = { kind: "receipt", receipt, part: 0 }
+        try {
+          const receipt = await Effect.runPromise(
+            this.api.confirm(selected.review, selected.idempotencyKey),
+          )
+          if (this.review === selected) {
+            this.review = null
+            this.page = { kind: "receipt", receipt, part: 0 }
+          }
+        } catch (error) {
+          // These policy failures happen before a durable broker operation exists.
+          // Unknown/transport failures retain the consumed approval for reconciliation.
+          if (
+            error instanceof PlatformError
+            && ["EXPIRED", "REJECTED", "PERMISSION"].includes(error.code)
+            && this.review === selected
+          ) {
+            this.review = null
+            this.page = {
+              kind: "message",
+              title: "Review not authorized",
+              text:
+                `${error.message}\nRequest a new review with current terms.`,
+              part: 0,
+            }
+          } else throw error
         }
         break
       }
@@ -916,9 +940,12 @@ export class LensRuntime {
   }
 
   async logout(): Promise<void> {
+    const token = this.api.sessionToken
     await this.suspend()
     try {
-      await Effect.runPromise(this.api.revokeSession())
+      if (this.api.sessionToken === token) {
+        await Effect.runPromise(this.api.revokeSession())
+      }
     } finally {
       this.state = null
       this.review = null

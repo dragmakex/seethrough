@@ -290,3 +290,46 @@ test("unconfirmed remote revocation still forgets the device token without claim
   expect(api.sessionToken).toBeNull()
   expect(saved.getItem("see-through.session")).toBeNull()
 })
+
+test("late failures and revocation from an old session cannot forget a newly connected account", async () => {
+  for (const revoke of [false, true]) {
+    const saved = storage()
+    saved.setItem("see-through.session", "old.session")
+    const pending = Promise.withResolvers<Response>()
+    let unauthorized = 0
+    let started = false
+    const api = new G2Api("https://api.test", saved as Storage, () => unauthorized++, async (url, init) => {
+      if (String(url).endsWith("/v1/connect/okx")) {
+        return respond(200, JSON.stringify({ token: "new.session" }))
+      }
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer old.session")
+      started = true
+      return pending.promise
+    })
+    const previous = Effect.runPromise(revoke
+      ? api.revokeSession()
+      : api.request("/v1/state", value => value))
+    expect(started).toBe(true)
+    await Effect.runPromise(api.connectOkx({ apiKey: "demo-api-key", apiSecret: "demo-secret", passphrase: "demo-passphrase" }))
+    pending.resolve(revoke
+      ? respond(200, JSON.stringify({ ok: true }))
+      : respond(401, JSON.stringify({ code: "AUTH_REQUIRED", message: "expired" })))
+    if (revoke) await previous
+    else await expect(previous).rejects.toMatchObject({ code: "AUTH_REQUIRED" })
+    expect(api.sessionToken).toBe("new.session")
+    expect(saved.getItem("see-through.session")).toBe("new.session")
+    expect(unauthorized).toBe(0)
+  }
+})
+
+test("enrollment retains only allowlisted failure codes, never remote messages", async () => {
+  for (const code of ["SETUP", "RATE_LIMIT", "ACCOUNT_LIMIT", "PERMISSION", "BROKER_AUTH_REQUIRED"]) {
+    const api = new G2Api("https://api.test", storage() as Storage, () => {}, async () =>
+      respond(400, JSON.stringify({ code, message: "private-demo-secret" })))
+    await expect(Effect.runPromise(api.connectOkx({ apiKey: "demo-api-key", apiSecret: "demo-secret", passphrase: "demo-passphrase" })))
+      .rejects.toMatchObject({
+        code: code === "BROKER_AUTH_REQUIRED" ? "CONNECTION_FAILED" : code,
+        message: "Could not connect your OKX demo account. Check your credentials and try again.",
+      })
+  }
+})

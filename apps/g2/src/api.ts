@@ -126,7 +126,11 @@ export class G2Api {
   }
   revokeSession(): Effect.Effect<void, PlatformError> {
     return Effect.suspend(() => {
+      const token = this.token
       if (!this.token) return Effect.void
+      const clearRevokedSession = Effect.sync(() => {
+        if (this.token === token) this.clearSession(false)
+      })
       return this
         .request(
           "/v1/session",
@@ -144,7 +148,7 @@ export class G2Api {
                 "Session forgotten on this device; remote revocation could not be confirmed.",
             })
           ),
-          Effect.ensuring(Effect.sync(() => this.clearSession(false))),
+          Effect.ensuring(clearRevokedSession),
         )
     })
   }
@@ -155,16 +159,17 @@ export class G2Api {
   ): Effect.Effect<A, PlatformError> {
     return Effect.tryPromise({
       try: async signal => {
+        const token = this.token
         const headers = new Headers(init.headers)
         headers.set("Content-Type", "application/json")
-        if (this.token) headers.set("Authorization", `Bearer ${this.token}`)
+        if (token) headers.set("Authorization", `Bearer ${token}`)
         const fetcher = this.fetcher
         const response = await fetcher(`${this.origin}${path}`, {
           ...init,
           headers,
           signal,
         })
-        if (response.status === 401) this.clearSession()
+        if (response.status === 401 && this.token === token) this.clearSession()
         const text = await response.text()
         if (text.length > 2_000_000) {
           throw new PlatformError({
@@ -230,9 +235,12 @@ export class G2Api {
               .stringify(request),
           },
         )
-        .pipe(Effect.mapError(() =>
+        .pipe(Effect.mapError(error =>
           new PlatformError({
-            code: "CONNECTION_FAILED",
+            code: ["SETUP", "RATE_LIMIT", "ACCOUNT_LIMIT", "PERMISSION", "TRANSPORT"]
+                .includes(error.code)
+              ? error.code
+              : "CONNECTION_FAILED",
             message:
               "Could not connect your OKX demo account. Check your credentials and try again.",
           })

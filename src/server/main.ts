@@ -21,6 +21,8 @@ const server = serve<SocketData>({
   hostname: process.env.HOST || "127.0.0.1",
   port: Number(process.env.PORT || 3000),
   maxRequestBodySize: 65_536,
+  // Seconds. Bun's 10-second default drops slow bounded requests mid-flight; this must exceed the longest one, the 55-second news invocation.
+  idleTimeout: 60,
   fetch(request, bun) {
     const path = new URL(request.url).pathname
     if (path === "/v1/events") {

@@ -13,7 +13,7 @@ import {
 } from "./codec"
 
 export interface OkxConfig {
-  readonly profile: "global-demo"
+  readonly profile: "global-demo" | "eea-demo"
   readonly apiKey: string
   readonly secretKey: string
   readonly passphrase: string
@@ -60,6 +60,11 @@ export function createClient(
 ): Client {
   const fetcher = dependencies.fetch ?? globalThis.fetch
   const now = dependencies.now ?? Date.now
+  const origin = config.profile === "global-demo"
+    ? "https://openapi.okx.com"
+    : config.profile === "eea-demo"
+    ? "https://eea.okx.com"
+    : undefined
   const controllers = new Set<AbortController>()
   let offset = 0
   let stopped = false
@@ -93,10 +98,10 @@ export function createClient(
       })
   }
   const validate = () => {
-    if (config.profile !== "global-demo") {
+    if (origin === undefined) {
       throw failure(
         "UNSUPPORTED",
-        "Only the pinned global-demo profile is supported",
+        "Only the pinned global-demo and eea-demo profiles are supported",
         "not_sent",
       )
     }
@@ -164,7 +169,7 @@ export function createClient(
         const timer = setTimeout(() => controller.abort(), 10_000)
         try {
           const response = await fetcher(
-            `https://openapi.okx.com${requestPath}`,
+            `${origin}${requestPath}`,
             {
               method,
               headers,

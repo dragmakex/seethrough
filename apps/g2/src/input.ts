@@ -1,5 +1,9 @@
 import { type EvenHubEvent, OsEventTypeList } from "@evenrealities/even_hub_sdk"
-import type { Review } from "../../../packages/contracts/src/platform"
+import {
+  type Review,
+  VOICE_MAX_MS,
+  VOICE_MAX_PCM_BYTES,
+} from "../../../packages/contracts/src/platform"
 
 export type NativeInput =
   | {
@@ -105,8 +109,8 @@ export class ReviewSelection {
   }
 }
 
-export const MAX_PCM_BYTES = 256_000
-export const MAX_VOICE_MS = 8_000
+export const MAX_PCM_BYTES = VOICE_MAX_PCM_BYTES
+export const MAX_VOICE_MS = VOICE_MAX_MS
 /** Reject broken utterances; never truncate an odd/oversized frame into valid speech. */
 export class PcmBudget {
   private bytes = 0

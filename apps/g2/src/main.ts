@@ -28,9 +28,7 @@ let pending = false
 let pairExpiresAt = 0
 
 function update(value: CompanionStatus): void {
-  status.textContent = value.paired
-    ? "Setup complete. Continue on your G2 glasses."
-    : value.message
+  status.textContent = value.message
   connection.textContent = `${value.paired ? "Paired" : "Not paired"} · ${
     value.connected ? "authenticated connection" : "offline"
   } · ${
@@ -89,7 +87,7 @@ okxForm.addEventListener("submit", event => {
       async credentials => {
         if (!api) throw new Error("Account setup is unavailable")
         await Effect.runPromise(api.connectOkx(credentials))
-        if (runtime) runtime.adoptSession()
+        if (runtime) await runtime.adoptSession()
         else browserSession()
       },
     )
@@ -99,8 +97,13 @@ pairForm.addEventListener("submit", event => {
   event.preventDefault()
   const code = document.querySelector<HTMLInputElement>("#code")!
   void perform(async () => {
-    if (!runtime) throw new Error("Native SDK startup has not completed")
-    await runtime.pair(code.value)
+    if (!api) throw new Error("Account setup is unavailable")
+    if (!/^\d{6}$/.test(code.value)) {
+      throw new Error("Enter the six-digit owner pairing code")
+    }
+    await Effect.runPromise(api.pair(code.value))
+    if (runtime) await runtime.adoptSession()
+    else browserSession()
     code.value = ""
   })
 })
@@ -139,7 +142,7 @@ function browserSession(): void {
   }
   status.textContent = paired
     ? "Account connected. Open this setup in the Even App or simulator for voice on G2."
-    : "Connect your own OKX global demo account here. Voice on G2 requires the Even App or simulator."
+    : "Connect your own OKX demo account here. Its region must match this backend. Voice on G2 requires the Even App or simulator."
   connection.textContent = paired
     ? "Account connected · native voice not active"
     : "Not connected"
