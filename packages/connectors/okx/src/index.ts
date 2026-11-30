@@ -730,7 +730,15 @@ export function createAdapter(
             throw failure("UNSUPPORTED", "OKX has no stock instruments")
           }
         })
-        const kinds = query.kind ? [query.kind] : ["spot", "option"] as const
+        // A plain symbol query must not fan out into unrelated option families.
+        const optionRequested = query.option
+          || query.text.split("-").length === 5
+        const kinds: ReadonlyArray<"spot" | "option"> = query
+                .kind === "spot" || query.kind === "option"
+          ? [query.kind]
+          : optionRequested
+          ? ["option"]
+          : ["spot"]
         const matches: Instrument[] = []
         for (const kind of kinds) {
           // Connected accounts only surface instruments their account can actually trade.

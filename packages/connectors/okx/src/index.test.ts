@@ -1053,6 +1053,38 @@ test("HTTP failures expose bounded provider codes, never response messages", asy
   expect(error.message).not.toContain("signature=")
 })
 
+test("spot lookup ignores option-family failures without disabling explicit option intent", async () => {
+  const f = fixture()
+  await Effect.runPromise(f.adapter.connect())
+  // Connection bootstrap has separate instrument-discovery calls.
+  f.calls.length = 0
+  f.state.override = call =>
+    call.url.pathname.endsWith("/underlying")
+      ? Promise.reject(new Error("unexpected option-family lookup"))
+      : undefined
+  const spot = await Effect.runPromise(
+    f.adapter.search({ text: "BTC-USDT", limit: 1 }),
+  )
+  expect(spot.map(item => item.id)).toEqual(["BTC-USDT"])
+  expect(
+    f.calls.some(call => call.url.pathname.endsWith("/underlying")),
+  )
+    .toBe(false)
+  f.state.override = null
+  const explicitOption = await Effect.runPromise(
+    f.adapter.search({
+      text: "BTC-USD",
+      option: { right: "call" },
+      limit: 1,
+    }),
+  )
+  expect(explicitOption.map(item => item.id)).toEqual([String(option.instId)])
+  const exactContract = await Effect.runPromise(
+    f.adapter.search({ text: String(option.instId), limit: 1 }),
+  )
+  expect(exactContract.map(item => item.id)).toEqual([String(option.instId)])
+})
+
 test("search prefers instruments the connected demo account can actually trade", async () => {
   const f = fixture()
   await Effect.runPromise(f.adapter.connect())
