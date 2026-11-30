@@ -1036,18 +1036,21 @@ test("HTTP status classes and suspended instruments map to honest typed failures
 
 test("HTTP failures expose bounded provider codes, never response messages", async () => {
   const f = fixture()
-  f.state.override = () => Response.json({
-    code: "50113",
-    msg: "secret-must-not-be-echoed",
-    data: [],
-  }, { status: 400 })
+  f.state.override = () =>
+    Response.json({
+      code: "50113",
+      msg: "secret-must-not-be-echoed",
+      data: [],
+    }, { status: 400 })
   const error = await errorOf(f.adapter.quote({ venue: "okx", id: "BTC-USDT" }))
   expect(error).toMatchObject({
     code: "TRANSPORT",
-    message: "OKX HTTP 400 (50113) /api/v5/public/instruments",
+    message:
+      "OKX HTTP 400 (50113) /api/v5/public/instruments?instType=SPOT&instId=BTC-USDT",
   })
   expect(error.message).not.toContain("secret-must-not-be-echoed")
-  expect(error.message).not.toContain("instId=")
+  expect(error.message).not.toContain("ordId=")
+  expect(error.message).not.toContain("signature=")
 })
 
 test("search prefers instruments the connected demo account can actually trade", async () => {

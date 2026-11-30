@@ -174,6 +174,18 @@ export function createClient(
             },
           )
           if (!response.ok) {
+            const diagnosticQuery = new URLSearchParams(
+              query.filter(([key, value]) =>
+                (
+                  path.startsWith("/api/v5/public/")
+                  || path === "/api/v5/market/ticker"
+                  || path === "/api/v5/market/tickers"
+                )
+                && ["instType", "instFamily", "instId", "uly"].includes(key)
+                && /^[A-Za-z0-9_.:-]{0,64}$/.test(value)
+              ).map(([key, value]) => [key, value]),
+            )
+              .toString()
             let suffix = ""
             try {
               const errorEnvelope = decode(Envelope, await response.json())
@@ -191,7 +203,9 @@ export function createClient(
                 : response.status === 403
                 ? "PERMISSION"
                 : "TRANSPORT",
-              `OKX HTTP ${response.status}${suffix} ${path}`,
+              `OKX HTTP ${response.status}${suffix} ${path}${
+                diagnosticQuery ? `?${diagnosticQuery}` : ""
+              }`,
               write
                 ? (response.status >= 500 || response.status === 408
                   ? "unknown"
