@@ -1044,9 +1044,10 @@ test("HTTP failures expose bounded provider codes, never response messages", asy
   const error = await errorOf(f.adapter.quote({ venue: "okx", id: "BTC-USDT" }))
   expect(error).toMatchObject({
     code: "TRANSPORT",
-    message: "OKX HTTP 400 (50113)",
+    message: "OKX HTTP 400 (50113) /api/v5/public/instruments",
   })
   expect(error.message).not.toContain("secret-must-not-be-echoed")
+  expect(error.message).not.toContain("instId=")
 })
 
 test("search prefers instruments the connected demo account can actually trade", async () => {

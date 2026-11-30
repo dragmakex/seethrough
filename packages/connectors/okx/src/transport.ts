@@ -191,7 +191,7 @@ export function createClient(
                 : response.status === 403
                 ? "PERMISSION"
                 : "TRANSPORT",
-              `OKX HTTP ${response.status}${suffix}`,
+              `OKX HTTP ${response.status}${suffix} ${path}`,
               write
                 ? (response.status >= 500 || response.status === 408
                   ? "unknown"
